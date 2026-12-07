@@ -1,0 +1,50 @@
+{
+  "name": "insaeng-service-template",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.24.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "db:diff": "tsx scripts/db-diff.ts",
+    "db:check": "tsx scripts/db-check.ts",
+    "authz:types": "insaeng-auth types",
+    "authz:check": "insaeng-auth types --check",
+    "bootstrap": "tsx scripts/bootstrap.ts"
+  },
+  "prettier": "@insaeng/prettier-config",
+  "devDependencies": {
+    "@insaeng/eslint-config": "0.6.0",
+    "@insaeng/prettier-config": "0.1.0",
+    "@insaeng/tsconfig": "0.1.0",
+    "@testcontainers/postgresql": "12.2.2",
+    "@types/node": "24.19.4",
+    "@types/pg": "8.23.1",
+    "eslint": "10.16.0",
+    "jiti": "2.7.0",
+    "prettier": "3.10.1",
+    "testcontainers": "12.2.2",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "@hono/node-server": "2.1.11",
+    "@hono/zod-openapi": "1.6.3",
+    "@insaeng/auth": "0.6.0",
+    "hono": "4.13.23",
+    "node-pg-migrate": "9.0.1",
+    "openapi3-ts": "4.6.2",
+    "pg": "8.23.1",
+    "pino": "10.4.0",
+    "zod": "4.6.7"
+  }
+}

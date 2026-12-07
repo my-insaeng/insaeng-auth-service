@@ -1,0 +1,15 @@
+node_modules
+dist
+.git
+.github
+.cache
+.claude
+tests
+scripts
+schema
+coverage
+*.md
+.env
+.env.*
+**/node_modules
+**/*.test.ts

@@ -1,0 +1,60 @@
+name: Image
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  image-smoke:
+    name: image-smoke
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: service
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d service"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build image
+        run: docker build --tag service:smoke .
+      - name: Run image
+        run: >-
+          docker run --detach --name service
+          --read-only --tmpfs /tmp
+          --network host
+          --env DATABASE_URL=postgres://postgres:postgres@localhost:5432/service
+          --env AUTH_ISSUER=https://auth.insaeng.test
+          --env AUTH_AUDIENCE=insaeng-service-template
+          --env AUTH_JWKS_URL=https://auth.insaeng.test/.well-known/jwks.json
+          service:smoke
+      - name: Wait for readiness
+        run: |
+          for _ in $(seq 1 60); do
+            if curl --fail --silent --show-error http://localhost:3000/readyz; then
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
+      - name: Container logs
+        if: failure()
+        run: docker logs service
