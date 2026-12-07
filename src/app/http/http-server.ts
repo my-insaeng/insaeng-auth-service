@@ -11,7 +11,7 @@ import {
 } from "./problem-error-handler.js";
 
 const apiInfo = {
-  title: "insaeng-service-template",
+  title: "auth-service",
   version: "0.1.0",
 } as const;
 

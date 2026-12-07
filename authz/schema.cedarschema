@@ -1,11 +1,3 @@
 entity Role;
 entity User in [Role];
 entity Client in [Role];
-entity Note {
-  owner: User,
-};
-
-action "notes:create", "notes:list", "notes:read", "notes:delete" appliesTo {
-  principal: [User, Client],
-  resource: Note,
-};
