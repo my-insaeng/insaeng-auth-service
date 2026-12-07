@@ -1,5 +1,4 @@
-export type Action =
-  "notes:create" | "notes:delete" | "notes:list" | "notes:read";
+export type Action = never;
 
 export interface EntityUid<Type extends string> {
   type: Type;
@@ -7,10 +6,6 @@ export interface EntityUid<Type extends string> {
 }
 
 export type Client = Record<string, never>;
-
-export interface Note {
-  owner: EntityUid<"User">;
-}
 
 export type Role = Record<string, never>;
 

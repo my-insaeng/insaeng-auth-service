@@ -1,1 +1,0 @@
-\i notes.sql

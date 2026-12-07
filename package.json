@@ -1,5 +1,5 @@
 {
-  "name": "insaeng-service-template",
+  "name": "auth-service",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.24.0",
@@ -17,8 +17,7 @@
     "db:diff": "tsx scripts/db-diff.ts",
     "db:check": "tsx scripts/db-check.ts",
     "authz:types": "insaeng-auth types",
-    "authz:check": "insaeng-auth types --check",
-    "bootstrap": "tsx scripts/bootstrap.ts"
+    "authz:check": "insaeng-auth types --check"
   },
   "prettier": "@insaeng/prettier-config",
   "devDependencies": {
