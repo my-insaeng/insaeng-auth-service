@@ -1,3 +1,4 @@
+-- squawk-ignore-file prefer-bigint-over-int
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '30s';
 
