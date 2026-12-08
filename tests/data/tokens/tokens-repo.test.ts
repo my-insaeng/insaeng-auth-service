@@ -1,4 +1,6 @@
 import { fileURLToPath } from "node:url";
+import { makeSignature } from "better-auth/crypto";
+import { createLocalJWKSet, jwtVerify } from "jose";
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import { PostgresBetterAuthSource } from "../../../src/data/sources/better-auth/better-auth-source.js";
@@ -25,16 +27,31 @@ await new NodePgMigrationSource({
 const pool = new pg.Pool({ connectionString: databaseUrl });
 afterAll(() => pool.end());
 
-const repo = new BetterAuthTokensRepo(
-  new PostgresBetterAuthSource({
-    pool,
-    baseUrl: "https://auth.apps.example.test",
-    secret: "test-secret-that-is-at-least-32-characters-long",
-    googleClientId: "google-client-id",
-    googleClientSecret: "google-client-secret",
-    cookieDomain: "apps.example.test",
-  }),
-);
+const baseUrl = "https://auth.apps.example.test";
+const source = new PostgresBetterAuthSource({
+  pool,
+  baseUrl,
+  secret: "test-secret-that-is-at-least-32-characters-long",
+  googleClientId: "google-client-id",
+  googleClientSecret: "google-client-secret",
+  cookieDomain: "apps.example.test",
+});
+const repo = new BetterAuthTokensRepo(source);
+
+async function signIn(email: string) {
+  const context = await source.auth.$context;
+  const user = await context.internalAdapter.createUser(
+    { email, name: email, emailVerified: true },
+    { method: "test" },
+  );
+  const session = await context.internalAdapter.createSession(user.id);
+  const signature = await makeSignature(session.token, context.secret);
+  const value = encodeURIComponent(`${session.token}.${signature}`);
+  return {
+    userId: user.id,
+    cookieHeader: `${context.authCookies.sessionToken.name}=${value}`,
+  };
+}
 
 describe("BetterAuthTokensRepo", () => {
   it("finds the public Ed25519 signing key and nothing private", async () => {
@@ -55,5 +72,27 @@ describe("BetterAuthTokensRepo", () => {
     const first = await repo.findJwks();
 
     await expect(repo.findJwks()).resolves.toEqual(first);
+  });
+
+  it("issues a JWT for a signed-in user that the JWKS verifies", async () => {
+    const signedIn = await signIn("person@example.test");
+
+    const token = await repo.issueForCookieHeader(signedIn.cookieHeader);
+    const jwks = await repo.findJwks();
+    const { payload, protectedHeader } = await jwtVerify(
+      token ?? "",
+      createLocalJWKSet({ keys: [...jwks.keys] }),
+      { issuer: baseUrl },
+    );
+
+    expect(protectedHeader.alg).toBe("EdDSA");
+    expect(payload.sub).toBe(signedIn.userId);
+  });
+
+  it("issues no token for a cookie with a bad signature", async () => {
+    const signedIn = await signIn("forger@example.test");
+    const forged = signedIn.cookieHeader.replace(/\.[^.]+$/, ".forged");
+
+    await expect(repo.issueForCookieHeader(forged)).resolves.toBeUndefined();
   });
 });

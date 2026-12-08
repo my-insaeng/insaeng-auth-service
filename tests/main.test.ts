@@ -132,6 +132,20 @@ describe("main", () => {
     await service.stop();
   });
 
+  it("answers a token request without a session cookie with a 401 problem", async () => {
+    const service = await main(env);
+
+    const response = await fetch(
+      `http://localhost:${String(service.port)}/api/auth/token`,
+    );
+
+    expect(response.status).toBe(401);
+    expect(response.headers.get("content-type")).toBe(
+      "application/problem+json",
+    );
+    await service.stop();
+  });
+
   it("returns a declined Google sign-in to the app with its error and expires the state cookie", async () => {
     const service = await main(env);
     const origin = `http://localhost:${String(service.port)}`;

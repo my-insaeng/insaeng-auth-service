@@ -25,6 +25,7 @@ import { CompleteSignInUseCaseImpl } from "./domain/sign-in/use-cases/complete-s
 import { SignOutUseCaseImpl } from "./domain/sign-in/use-cases/sign-out-use-case.js";
 import { StartSignInUseCaseImpl } from "./domain/sign-in/use-cases/start-sign-in-use-case.js";
 import { GetJwksUseCaseImpl } from "./domain/tokens/use-cases/get-jwks-use-case.js";
+import { IssueAccessTokenUseCaseImpl } from "./domain/tokens/use-cases/issue-access-token-use-case.js";
 import { BootstrapAdminsUseCaseImpl } from "./domain/users/use-cases/bootstrap-admins-use-case.js";
 import type { BootstrapAdminsUseCase } from "./domain/users/use-cases/bootstrap-admins-use-case.js";
 
@@ -80,6 +81,10 @@ export function createDependencies(config: AppConfig): Dependencies {
   const bootstrapAdmins = new BootstrapAdminsUseCaseImpl(usersRepo);
   const getCurrentSession = new GetCurrentSessionUseCaseImpl(sessionsRepo);
   const getJwks = new GetJwksUseCaseImpl(tokensRepo);
+  const issueAccessToken = new IssueAccessTokenUseCaseImpl(
+    sessionsRepo,
+    tokensRepo,
+  );
 
   // App
   const server: HttpServer = new HonoHttpServer({
@@ -90,7 +95,7 @@ export function createDependencies(config: AppConfig): Dependencies {
       new SignInRoute(startSignIn, completeSignIn, signOut),
       new LoginRoute(startSignIn),
       new SessionRoute(getCurrentSession),
-      new TokensRoute(getJwks),
+      new TokensRoute(getJwks, issueAccessToken),
     ],
   });
 
