@@ -8,7 +8,7 @@ import {
   type GateCredential,
   type AuthzDecision,
   type AuthzDenialReason,
-} from "../gate-entity.js";
+} from "../authz-decision-entity.js";
 
 export interface DecideGateAccessInput {
   readonly host: string | undefined;

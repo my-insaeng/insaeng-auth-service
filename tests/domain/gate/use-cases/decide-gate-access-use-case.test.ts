@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AuthzDenialReason } from "../../../../src/domain/gate/gate-entity.js";
+import type { AuthzDenialReason } from "../../../../src/domain/gate/authz-decision-entity.js";
 import {
   DecideGateAccessUseCaseImpl,
   type DecideGateAccessInput,
