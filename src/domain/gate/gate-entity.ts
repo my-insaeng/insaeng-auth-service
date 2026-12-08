@@ -2,7 +2,7 @@ import type { Principal } from "@insaeng/auth/domain";
 
 export type GateCredential = "bearer" | "session";
 
-export type GateRejection =
+export type GateDenialReason =
   | "unknown_app"
   | "no_credentials"
   | "invalid_bearer"
@@ -10,14 +10,14 @@ export type GateRejection =
   | "banned"
   | "no_role";
 
-export type GateCaller =
+export type GateDecision =
   | {
-      readonly outcome: "allowed";
+      readonly outcome: "allow";
       readonly app: string;
       readonly credential: GateCredential;
       readonly principal: Principal;
     }
-  | { readonly outcome: "rejected"; readonly reason: GateRejection };
+  | { readonly outcome: "deny"; readonly reason: GateDenialReason };
 
 const BEARER_AUTHORIZATION = /^Bearer +(\S+) *$/i;
 

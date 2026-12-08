@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { GateRejection } from "../../../../src/domain/gate/gate-entity.js";
+import type { GateDenialReason } from "../../../../src/domain/gate/gate-entity.js";
 import {
-  ResolveGateCallerUseCaseImpl,
-  type ResolveGateCallerInput,
-} from "../../../../src/domain/gate/use-cases/resolve-gate-caller-use-case.js";
+  DecideGateAccessUseCaseImpl,
+  type DecideGateAccessInput,
+} from "../../../../src/domain/gate/use-cases/decide-gate-access-use-case.js";
 import type { App } from "../../../../src/domain/registry/registry-entity.js";
 import { FakeBearerVerifyRepo } from "../../../support/gate/fake-repo.js";
 import {
@@ -22,32 +22,32 @@ function buildGate({ apps = [notes] }: { apps?: App[] } = {}) {
     notes.identity,
     backup,
   );
-  const gate = new ResolveGateCallerUseCaseImpl(registry, bearers);
-  const resolve = (input: Partial<ResolveGateCallerInput>) =>
+  const gate = new DecideGateAccessUseCaseImpl(registry, bearers);
+  const decide = (input: Partial<DecideGateAccessInput>) =>
     gate.execute({
       host: "notes.apps.jaewonyang.com",
       authorizationHeader: undefined,
       cookieHeader: undefined,
       ...input,
     });
-  return { bearers, resolve };
+  return { bearers, decide };
 }
 
-function rejection(reason: GateRejection) {
-  return { outcome: "rejected", reason };
+function denial(reason: GateDenialReason) {
+  return { outcome: "deny", reason };
 }
 
-describe("ResolveGateCallerUseCaseImpl", () => {
+describe("DecideGateAccessUseCaseImpl", () => {
   it("allows a bearer token that verifies for the app", async () => {
-    const { resolve, bearers } = buildGate();
+    const { decide, bearers } = buildGate();
 
     await expect(
-      resolve({
+      decide({
         host: "Notes.Apps.JaewonYang.com.",
         authorizationHeader: "bearer token-for-notes",
       }),
     ).resolves.toEqual({
-      outcome: "allowed",
+      outcome: "allow",
       app: notes.identity,
       credential: "bearer",
       principal: backup,
@@ -58,44 +58,44 @@ describe("ResolveGateCallerUseCaseImpl", () => {
   });
 
   it("checks only the bearer token when both credentials are sent", async () => {
-    const { resolve } = buildGate();
+    const { decide } = buildGate();
 
     await expect(
-      resolve({ authorizationHeader: "Bearer forged", cookieHeader }),
-    ).resolves.toEqual(rejection("invalid_bearer"));
+      decide({ authorizationHeader: "Bearer forged", cookieHeader }),
+    ).resolves.toEqual(denial("invalid_bearer"));
   });
 
-  it("rejects an authorization header that is not a bearer token", async () => {
-    const { resolve, bearers } = buildGate();
+  it("denies an authorization header that is not a bearer token", async () => {
+    const { decide, bearers } = buildGate();
 
     await expect(
-      resolve({ authorizationHeader: "Basic dXNlcjpwYXNz" }),
-    ).resolves.toEqual(rejection("invalid_bearer"));
+      decide({ authorizationHeader: "Basic dXNlcjpwYXNz" }),
+    ).resolves.toEqual(denial("invalid_bearer"));
     expect(bearers.verified).toEqual([]);
   });
 
-  it("rejects an unknown or disabled app before checking credentials", async () => {
-    const { resolve, bearers } = buildGate({
+  it("denies an unknown or disabled app before checking credentials", async () => {
+    const { decide, bearers } = buildGate({
       apps: [{ ...notes, enabled: false }],
     });
     const authorizationHeader = "Bearer token-for-notes";
 
     for (const host of [undefined, "todo.apps.jaewonyang.com", notes.name]) {
-      await expect(resolve({ host, authorizationHeader })).resolves.toEqual(
-        rejection("unknown_app"),
+      await expect(decide({ host, authorizationHeader })).resolves.toEqual(
+        denial("unknown_app"),
       );
     }
-    await expect(resolve({ cookieHeader })).resolves.toEqual(
-      rejection("unknown_app"),
+    await expect(decide({ cookieHeader })).resolves.toEqual(
+      denial("unknown_app"),
     );
     expect(bearers.verified).toEqual([]);
   });
 
-  it("rejects a request with no credentials", async () => {
-    const { resolve } = buildGate();
+  it("denies a request with no credentials", async () => {
+    const { decide } = buildGate();
 
     await expect(
-      resolve({ authorizationHeader: " ", cookieHeader: "" }),
-    ).resolves.toEqual(rejection("no_credentials"));
+      decide({ authorizationHeader: " ", cookieHeader: "" }),
+    ).resolves.toEqual(denial("no_credentials"));
   });
 });

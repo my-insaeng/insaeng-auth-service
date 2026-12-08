@@ -5,22 +5,22 @@ import type { BearerVerifyRepo } from "../bearer-verify-repo.js";
 import {
   bearerToken,
   isPresentHeader,
-  type GateCaller,
   type GateCredential,
-  type GateRejection,
+  type GateDecision,
+  type GateDenialReason,
 } from "../gate-entity.js";
 
-export interface ResolveGateCallerInput {
+export interface DecideGateAccessInput {
   readonly host: string | undefined;
   readonly authorizationHeader: string | undefined;
   readonly cookieHeader: string | undefined;
 }
 
-export interface ResolveGateCallerUseCase {
-  execute(input: ResolveGateCallerInput): Promise<GateCaller>;
+export interface DecideGateAccessUseCase {
+  execute(input: DecideGateAccessInput): Promise<GateDecision>;
 }
 
-export class ResolveGateCallerUseCaseImpl implements ResolveGateCallerUseCase {
+export class DecideGateAccessUseCaseImpl implements DecideGateAccessUseCase {
   constructor(
     private readonly registry: RegistryStoreRepo,
     private readonly bearers: BearerVerifyRepo,
@@ -29,15 +29,15 @@ export class ResolveGateCallerUseCaseImpl implements ResolveGateCallerUseCase {
   async execute({
     host,
     authorizationHeader,
-  }: ResolveGateCallerInput): Promise<GateCaller> {
+  }: DecideGateAccessInput): Promise<GateDecision> {
     const app = await this.enabledAppIdentity(host);
     if (app === undefined) {
-      return rejected("unknown_app");
+      return deny("unknown_app");
     }
     if (isPresentHeader(authorizationHeader)) {
-      return this.resolveBearer(app, authorizationHeader);
+      return this.decideBearer(app, authorizationHeader);
     }
-    return rejected("no_credentials");
+    return deny("no_credentials");
   }
 
   private async enabledAppIdentity(
@@ -53,29 +53,29 @@ export class ResolveGateCallerUseCaseImpl implements ResolveGateCallerUseCase {
       : undefined;
   }
 
-  private async resolveBearer(
+  private async decideBearer(
     app: string,
     authorizationHeader: string,
-  ): Promise<GateCaller> {
+  ): Promise<GateDecision> {
     const token = bearerToken(authorizationHeader);
     const principal =
       token === undefined
         ? undefined
         : await this.bearers.verify({ token, audience: app });
     return principal === undefined
-      ? rejected("invalid_bearer")
-      : allowed(app, "bearer", principal);
+      ? deny("invalid_bearer")
+      : allow(app, "bearer", principal);
   }
 }
 
-function allowed(
+function allow(
   app: string,
   credential: GateCredential,
   principal: Principal,
-): GateCaller {
-  return { outcome: "allowed", app, credential, principal };
+): GateDecision {
+  return { outcome: "allow", app, credential, principal };
 }
 
-function rejected(reason: GateRejection): GateCaller {
-  return { outcome: "rejected", reason };
+function deny(reason: GateDenialReason): GateDecision {
+  return { outcome: "deny", reason };
 }
