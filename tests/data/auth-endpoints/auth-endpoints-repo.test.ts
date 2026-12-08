@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import { BetterAuthEndpointsRepo } from "../../../src/data/auth-endpoints/auth-endpoints-repo.js";
 import {
@@ -28,6 +29,36 @@ function revoke(form: Record<string, string>): Promise<Response> {
 async function signedInRefreshToken(): Promise<string> {
   const signedIn = await flow.signInWithPkce(await flow.createUser(), client);
   return signedIn.body.refresh_token ?? "";
+}
+
+const dayMs = 24 * 60 * 60 * 1000;
+
+interface ForwardedSession {
+  session: Record<string, unknown>;
+  user: Record<string, unknown>;
+}
+
+function getSession(headers: Headers = new Headers()): Promise<Response> {
+  return repo.forward(
+    new Request(`${flowBaseUrl}/api/auth/get-session`, { headers }),
+  );
+}
+
+async function signedInHeaders(): Promise<{
+  userId: string;
+  headers: Headers;
+}> {
+  const userId = await flow.createUser(randomUUID());
+  return { userId, headers: await flow.sessionHeaders(userId) };
+}
+
+async function ageSessionsOf(userId: string): Promise<void> {
+  const { adapter } = await source.auth.$context;
+  await adapter.updateMany({
+    model: "session",
+    where: [{ field: "userId", value: userId }],
+    update: { expiresAt: new Date(Date.now() + 5 * dayMs) },
+  });
 }
 
 beforeAll(async () => {
@@ -106,5 +137,48 @@ describe("BetterAuthEndpointsRepo revocation", () => {
     await expect(response.json()).resolves.toMatchObject({
       error: "invalid_request",
     });
+  });
+});
+
+describe("BetterAuthEndpointsRepo get-session forwarding", () => {
+  it("answers with the session and user but without the session token", async () => {
+    const { userId, headers } = await signedInHeaders();
+
+    const response = await getSession(headers);
+    const body = (await response.json()) as ForwardedSession;
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toMatch(/application\/json/);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(body.session).not.toHaveProperty("token");
+    expect(body.session).toMatchObject({
+      id: expect.any(String) as unknown,
+      userId,
+      expiresAt: expect.any(String) as unknown,
+    });
+    expect(body.user).toMatchObject({ id: userId });
+  });
+
+  it("passes on the refreshed session cookie without the session token", async () => {
+    const { userId, headers } = await signedInHeaders();
+    await ageSessionsOf(userId);
+
+    const response = await getSession(headers);
+    const body = (await response.json()) as ForwardedSession;
+
+    expect(response.headers.getSetCookie()).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^__Secure-better-auth\.session_token=[^;]+;/),
+      ]),
+    );
+    expect(body.session).not.toHaveProperty("token");
+    expect(body.user).toMatchObject({ id: userId });
+  });
+
+  it("answers null without a session cookie", async () => {
+    const response = await getSession();
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toBeNull();
   });
 });
