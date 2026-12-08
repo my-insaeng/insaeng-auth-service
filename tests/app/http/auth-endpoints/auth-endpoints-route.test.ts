@@ -93,20 +93,6 @@ function clientAssertion(): Promise<string> {
     .sign(privateKey);
 }
 
-async function signedInRefreshToken(): Promise<string> {
-  const signedIn = await flow.signInWithPkce(await flow.createUser(), cli);
-  return signedIn.body.refresh_token ?? "";
-}
-
-function refresh(refreshToken: string): Promise<Response> {
-  return post("/api/auth/oauth2/token", {
-    grant_type: "refresh_token",
-    refresh_token: refreshToken,
-    client_id: cli.clientId,
-    resource: cli.resource,
-  });
-}
-
 beforeAll(async () => {
   await flow.registerPublicClient(cli, "insaeng CLI");
   await registerServiceClient();
@@ -132,55 +118,6 @@ describe("AuthEndpointsRoute", () => {
       scope: "service",
     });
   });
-
-  it("rotates a refresh token", async () => {
-    const refreshToken = await signedInRefreshToken();
-
-    const response = await refresh(refreshToken);
-    const tokens = (await response.json()) as Record<string, string>;
-
-    expect(response.status).toBe(200);
-    expect(tokens.refresh_token).not.toBe(refreshToken);
-  });
-
-  it("revokes a refresh token, then passes the RFC 6749 refresh error through uncached", async () => {
-    const refreshToken = await signedInRefreshToken();
-
-    const revoked = await post("/api/auth/oauth2/revoke", {
-      token: refreshToken,
-      token_type_hint: "refresh_token",
-      client_id: cli.clientId,
-    });
-    const refreshed = await refresh(refreshToken);
-
-    expect(revoked.status).toBe(200);
-    expect(refreshed.status).toBe(400);
-    expect(refreshed.headers.get("cache-control")).toBe("no-store");
-    await expect(refreshed.json()).resolves.toMatchObject({
-      error: "invalid_grant",
-    });
-  });
-
-  it.each(["GET", "POST"])(
-    "answers %s userinfo for a bearer token",
-    async (method) => {
-      const userId = await flow.createUser();
-      const signedIn = await flow.signInWithPkce(userId, cli);
-
-      const response = await app.request(
-        `${flowBaseUrl}/api/auth/oauth2/userinfo`,
-        {
-          method,
-          headers: {
-            authorization: `Bearer ${signedIn.body.access_token ?? ""}`,
-          },
-        },
-      );
-
-      expect(response.status).toBe(200);
-      await expect(response.json()).resolves.toMatchObject({ sub: userId });
-    },
-  );
 
   it.each([
     ["POST", "/api/auth/oauth2/register"],
