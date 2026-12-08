@@ -16,6 +16,7 @@ import { BetterAuthUsersRepo } from "./data/users/users-repo.js";
 import { PostgresBetterAuthSource } from "./data/sources/better-auth/better-auth-source.js";
 import { PostgresDbSource } from "./data/sources/db/db-source.js";
 import { CompleteSignInUseCaseImpl } from "./domain/sign-in/use-cases/complete-sign-in-use-case.js";
+import { SignOutUseCaseImpl } from "./domain/sign-in/use-cases/sign-out-use-case.js";
 import { StartSignInUseCaseImpl } from "./domain/sign-in/use-cases/start-sign-in-use-case.js";
 import { BootstrapAdminsUseCaseImpl } from "./domain/users/use-cases/bootstrap-admins-use-case.js";
 import type { BootstrapAdminsUseCase } from "./domain/users/use-cases/bootstrap-admins-use-case.js";
@@ -62,6 +63,7 @@ export function createDependencies(config: AppConfig): Dependencies {
     fallback: config.baseUrl,
   });
   const completeSignIn = new CompleteSignInUseCaseImpl(signInRepo);
+  const signOut = new SignOutUseCaseImpl(signInRepo);
   const bootstrapAdmins = new BootstrapAdminsUseCaseImpl(usersRepo);
 
   // App
@@ -70,7 +72,7 @@ export function createDependencies(config: AppConfig): Dependencies {
     authentication: new BearerAuthenticationMiddleware(auth.verifyAccessToken),
     publicRoutes: [
       new HealthRoute(() => db.ping()),
-      new SignInRoute(startSignIn, completeSignIn),
+      new SignInRoute(startSignIn, completeSignIn, signOut),
       new LoginRoute(startSignIn),
     ],
   });

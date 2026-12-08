@@ -11,6 +11,7 @@ import {
 import { SignInRoute } from "../../../../src/app/http/sign-in/sign-in-route.js";
 import type { SignInRedirect } from "../../../../src/domain/sign-in/sign-in-entity.js";
 import { CompleteSignInUseCaseImpl } from "../../../../src/domain/sign-in/use-cases/complete-sign-in-use-case.js";
+import { SignOutUseCaseImpl } from "../../../../src/domain/sign-in/use-cases/sign-out-use-case.js";
 import type {
   StartSignInInput,
   StartSignInUseCase,
@@ -18,6 +19,7 @@ import type {
 import {
   completedRedirect,
   RecordingSignInRepo,
+  signedOut,
 } from "../../../support/sign-in/fake-repo.js";
 
 const googleUrl = "https://accounts.google.com/o/oauth2/v2/auth?state=abc";
@@ -52,6 +54,7 @@ function buildApp() {
   const route = new SignInRoute(
     startSignIn,
     new CompleteSignInUseCaseImpl(repo),
+    new SignOutUseCaseImpl(repo),
   );
   const server = new HonoHttpServer({
     logger: pino({ level: "silent" }),
@@ -126,6 +129,21 @@ describe("SignInRoute", () => {
     expect(repo.completions).toEqual([
       { provider: "google", cookie, query: { code: "code-1", state: "abc" } },
     ]);
+  });
+
+  it("signs out the browser session and expires its cookies without credentials", async () => {
+    const { app, repo } = buildApp();
+    const cookie = "__Secure-better-auth.session_token=xyz.sig";
+
+    const response = await app.request("/api/auth/sign-out", {
+      method: "POST",
+      headers: { Cookie: cookie },
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ success: true });
+    expect(response.headers.getSetCookie()).toEqual(signedOut.setCookies);
+    expect(repo.signOuts).toEqual([cookie]);
   });
 
   it.each([

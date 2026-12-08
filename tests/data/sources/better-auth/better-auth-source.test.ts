@@ -503,6 +503,21 @@ describe("PostgresBetterAuthSource", () => {
     expect(new URL(url).searchParams.get("error")).toBe("state_mismatch");
   });
 
+  it("signs out a session, deletes it and expires its cookies", async () => {
+    const headers = await sessionHeaders(personId);
+
+    const setCookies = await source.signOut(headers);
+
+    await expect(source.getSession(headers)).resolves.toBeNull();
+    expect(setCookies).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(
+          /^__Secure-better-auth\.session_token=; Max-Age=0;/,
+        ),
+      ]),
+    );
+  });
+
   it("refuses requests while its tables are missing", async () => {
     const unmigrated = new PostgresBetterAuthSource({
       ...options,
