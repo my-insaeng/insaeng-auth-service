@@ -7,9 +7,6 @@ const databaseUrl = await freshDatabase();
 
 const env = {
   DATABASE_URL: databaseUrl,
-  AUTH_ISSUER: "https://auth.insaeng.test",
-  AUTH_AUDIENCE: "insaeng-service-template",
-  AUTH_JWKS_URL: "https://auth.insaeng.test/.well-known/jwks.json",
   BASE_URL: "https://auth.apps.insaeng.test",
   BETTER_AUTH_SECRET: "test-secret-that-is-at-least-32-characters-long",
   GOOGLE_CLIENT_ID: "google-client-id",

@@ -3,12 +3,12 @@ import { problemResponseSchema } from "./problem-schema.js";
 
 const securitySchemeName = "insaeng";
 
-export const bearerSecuritySchemesSchema = {
+export const sessionSecuritySchemesSchema = {
   [securitySchemeName]: {
-    type: "http",
-    scheme: "bearer",
-    bearerFormat: "JWT",
-    description: "An access token from the insaeng auth service",
+    type: "apiKey",
+    in: "cookie",
+    name: "__Secure-better-auth.session_token",
+    description: "The session cookie auth sets when a person signs in",
   },
 } as const;
 
@@ -17,5 +17,5 @@ export function permissionSecuritySchema(permission: Action) {
 }
 
 export const unauthenticatedResponseSchema = problemResponseSchema(
-  "Missing or invalid bearer access token",
+  "Missing or invalid session cookie",
 );

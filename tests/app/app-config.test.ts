@@ -3,9 +3,6 @@ import { ZodError } from "zod";
 import { EnvAppConfig } from "../../src/app/app-config.js";
 
 const databaseUrl = "postgres://app:secret@localhost:5432/app";
-const authIssuer = "https://auth.insaeng.test";
-const authAudience = "insaeng-service-template";
-const authJwksUrl = "https://auth.insaeng.test/.well-known/jwks.json";
 const baseUrl = "https://auth.apps.insaeng.test";
 const betterAuthSecret = "test-secret-that-is-at-least-32-characters-long";
 const googleClientId = "google-client-id";
@@ -14,9 +11,6 @@ const cookieDomain = "apps.insaeng.test";
 
 const requiredEnv = {
   DATABASE_URL: databaseUrl,
-  AUTH_ISSUER: authIssuer,
-  AUTH_AUDIENCE: authAudience,
-  AUTH_JWKS_URL: authJwksUrl,
   BASE_URL: baseUrl,
   BETTER_AUTH_SECRET: betterAuthSecret,
   GOOGLE_CLIENT_ID: googleClientId,
@@ -25,9 +19,6 @@ const requiredEnv = {
 };
 
 const authFields = {
-  authIssuer,
-  authAudience,
-  authJwksUrl,
   baseUrl,
   betterAuthSecret,
   googleClientId,
@@ -131,9 +122,6 @@ describe("EnvAppConfig", () => {
     expect(message).toMatch(/^- DATABASE_URL: /m);
     expect(message).toMatch(/^- LOG_LEVEL: /m);
     expect(message).toMatch(/^- NODE_ENV: /m);
-    expect(message).toMatch(/^- AUTH_ISSUER: /m);
-    expect(message).toMatch(/^- AUTH_AUDIENCE: /m);
-    expect(message).toMatch(/^- AUTH_JWKS_URL: /m);
     expect(message).toMatch(/^- BASE_URL: /m);
     expect(message).toMatch(/^- BETTER_AUTH_SECRET: /m);
     expect(message).toMatch(/^- GOOGLE_CLIENT_ID: /m);
@@ -147,18 +135,9 @@ describe("EnvAppConfig", () => {
     );
   });
 
-  it.each(["AUTH_ISSUER", "AUTH_JWKS_URL", "BASE_URL"])(
-    "rejects an %s that is not a URL",
-    (key) => {
-      expect(errorMessage({ ...requiredEnv, [key]: "not a url" })).toMatch(
-        new RegExp(`^- ${key}: `, "m"),
-      );
-    },
-  );
-
-  it("rejects an empty AUTH_AUDIENCE", () => {
-    expect(errorMessage({ ...requiredEnv, AUTH_AUDIENCE: "" })).toMatch(
-      /^- AUTH_AUDIENCE: /m,
+  it("rejects a BASE_URL that is not a URL", () => {
+    expect(errorMessage({ ...requiredEnv, BASE_URL: "not a url" })).toMatch(
+      /^- BASE_URL: /m,
     );
   });
 

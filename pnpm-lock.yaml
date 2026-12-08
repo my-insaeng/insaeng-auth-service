@@ -206,6 +206,9 @@ importers:
       hono:
         specifier: 4.13.23
         version: 4.13.23
+      jose:
+        specifier: 6.2.19
+        version: 6.2.19
       node-pg-migrate:
         specifier: 9.0.1
         version: 9.0.1(@types/pg@8.23.1)(pg@8.23.1)
@@ -249,9 +252,6 @@ importers:
       jiti:
         specifier: 2.7.0
         version: 2.7.0
-      jose:
-        specifier: 6.2.19
-        version: 6.2.19
       prettier:
         specifier: 3.10.1
         version: 3.10.1

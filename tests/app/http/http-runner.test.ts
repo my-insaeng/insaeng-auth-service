@@ -1,16 +1,15 @@
-import { Unauthenticated } from "@insaeng/auth/domain";
 import { pino } from "pino";
 import { describe, expect, it } from "vitest";
-import { BearerAuthenticationMiddleware } from "../../../src/app/http/bearer-authentication-middleware.js";
 import { NodeHttpRunner } from "../../../src/app/http/http-runner.js";
 import { HealthRoute } from "../../../src/app/http/health/health-route.js";
 import { HonoHttpServer } from "../../../src/app/http/http-server.js";
+import { SessionAuthenticationMiddleware } from "../../../src/app/http/session-authentication-middleware.js";
 
 function buildApp() {
   return new HonoHttpServer({
     logger: pino({ level: "silent" }),
-    authentication: new BearerAuthenticationMiddleware({
-      execute: () => Promise.reject(new Unauthenticated()),
+    authentication: new SessionAuthenticationMiddleware({
+      execute: () => Promise.resolve(undefined),
     }),
     publicRoutes: [new HealthRoute(() => true)],
   }).app;
