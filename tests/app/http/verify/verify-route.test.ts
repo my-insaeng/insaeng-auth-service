@@ -87,6 +87,42 @@ describe("VerifyRoute", () => {
     ]);
   });
 
+  it("describes the forwarded headers in the OpenAPI document", async () => {
+    const { app } = buildApp({
+      outcome: "pass",
+      authorization: "Bearer minted",
+    });
+
+    const response = await app.request("/openapi.json");
+
+    expect(response.status).toBe(200);
+    const document = (await response.json()) as {
+      paths: {
+        "/verify": { get: { parameters: { name: string; in: string }[] } };
+      };
+    };
+    expect(
+      document.paths["/verify"].get.parameters.map(
+        ({ name, in: location }) => ({
+          name,
+          in: location,
+        }),
+      ),
+    ).toEqual(
+      [
+        "x-forwarded-host",
+        "x-forwarded-method",
+        "x-forwarded-proto",
+        "x-forwarded-uri",
+        "accept",
+        "authorization",
+        "cookie",
+        "origin",
+        "sec-fetch-site",
+      ].map((name) => ({ name, in: "header" })),
+    );
+  });
+
   it("leaves the original URL out without a forwarded scheme and host", async () => {
     const { app, verifyRequest } = buildApp({
       outcome: "pass",

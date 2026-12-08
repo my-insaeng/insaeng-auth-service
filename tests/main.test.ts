@@ -163,6 +163,23 @@ describe("main", () => {
     expect(end.mock.contexts[0]).toMatchObject({ ended: true });
   });
 
+  it("serves the OpenAPI document for every route", async () => {
+    const service = await main(env);
+
+    const response = await fetch(
+      `http://localhost:${String(service.port)}/openapi.json`,
+    );
+
+    expect(response.status).toBe(200);
+    const document = (await response.json()) as {
+      openapi: string;
+      paths: Record<string, unknown>;
+    };
+    expect(document.openapi).toBe("3.1.0");
+    expect(Object.keys(document.paths)).toContain("/verify");
+    await service.stop();
+  });
+
   it("starts Google sign-in against the migrated database", async () => {
     const service = await main(env);
 
