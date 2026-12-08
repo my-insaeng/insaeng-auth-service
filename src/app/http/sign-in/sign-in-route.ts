@@ -1,6 +1,7 @@
 import { type OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import type { CompleteSignInUseCase } from "../../../domain/sign-in/use-cases/complete-sign-in-use-case.js";
+import type { SignOutUseCase } from "../../../domain/sign-in/use-cases/sign-out-use-case.js";
 import type { StartSignInUseCase } from "../../../domain/sign-in/use-cases/start-sign-in-use-case.js";
 import type { HttpRoute } from "../http-server.js";
 import { problemResponseSchema } from "../problem-schema.js";
@@ -62,6 +63,24 @@ const completeSignInOperation = createRoute({
   },
 });
 
+const signOutOperation = createRoute({
+  method: "post",
+  path: "/api/auth/sign-out",
+  tags: ["sign-in"],
+  summary: "Sign out the browser session",
+  responses: {
+    200: {
+      description: "The session is ended and its cookies expired",
+      content: {
+        "application/json": {
+          schema: z.object({ success: z.literal(true) }),
+        },
+      },
+    },
+    500: problemResponseSchema("Unexpected error"),
+  },
+});
+
 function appendSetCookies(c: Context, setCookies: readonly string[]): void {
   for (const cookie of setCookies) {
     c.header("Set-Cookie", cookie, { append: true });
@@ -72,6 +91,7 @@ export class SignInRoute implements HttpRoute {
   constructor(
     private readonly startSignIn: StartSignInUseCase,
     private readonly completeSignIn: CompleteSignInUseCase,
+    private readonly signOut: SignOutUseCase,
   ) {}
 
   register(app: OpenAPIHono): void {
@@ -93,6 +113,14 @@ export class SignInRoute implements HttpRoute {
       });
       appendSetCookies(c, setCookies);
       return c.redirect(location, 302);
+    });
+
+    app.openapi(signOutOperation, async (c) => {
+      const { setCookies } = await this.signOut.execute({
+        cookie: c.req.header("cookie"),
+      });
+      appendSetCookies(c, setCookies);
+      return c.json({ success: true as const }, 200);
     });
   }
 }

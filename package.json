@@ -43,7 +43,7 @@
     "@better-auth/oauth-provider": "1.7.29",
     "@hono/node-server": "2.1.11",
     "@hono/zod-openapi": "1.6.3",
-    "@insaeng/auth": "0.7.0",
+    "@insaeng/auth": "0.8.0",
     "@kubernetes/client-node": "2.0.2",
     "better-auth": "1.7.29",
     "hono": "4.13.23",

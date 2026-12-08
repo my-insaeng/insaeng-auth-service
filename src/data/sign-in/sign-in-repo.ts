@@ -2,6 +2,7 @@ import type {
   SignInCallback,
   SignInRedirect,
   SignInStart,
+  SignOutResult,
 } from "../../domain/sign-in/sign-in-entity.js";
 import type { SignInRepo } from "../../domain/sign-in/sign-in-repo.js";
 import type { BetterAuthSource } from "../sources/better-auth/better-auth-source.js";
@@ -37,5 +38,10 @@ export class BetterAuthSignInRepo implements SignInRepo {
       headers: cookieHeaders(cookie),
     });
     return { location: url, setCookies };
+  }
+
+  async signOut(cookie: string | undefined): Promise<SignOutResult> {
+    const setCookies = await this.source.signOut(cookieHeaders(cookie));
+    return { setCookies };
   }
 }
