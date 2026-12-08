@@ -15,5 +15,6 @@ An insaeng TypeScript service. It follows the layered layout in the [insaeng ser
 | `pnpm test`        | Runs the tests once with Vitest.                                                    |
 | `pnpm db:diff`     | Writes a migration for `schema/` changes, named by `--name <change>`. Needs Docker. |
 | `pnpm db:check`    | Fails when `schema/` and `migrations/` differ. Needs Docker.                        |
+| `pnpm auth:schema` | Generates `schema/better-auth.sql`; `--check` fails when it is stale. Needs Docker. |
 | `pnpm authz:types` | Generates `src/domain/authz/authz-entity.ts` from `authz/schema.cedarschema`.       |
 | `pnpm authz:check` | Fails when `src/domain/authz/authz-entity.ts` is stale.                             |
