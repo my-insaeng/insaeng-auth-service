@@ -7,10 +7,12 @@ import {
 import { betterAuth } from "better-auth";
 import { admin, jwt, type UserWithRole } from "better-auth/plugins";
 import type pg from "pg";
+import { InsaengPluginSource } from "./insaeng-plugin-source.js";
 
 const secondsPerDay = 60 * 60 * 24;
 const userPageSize = 100;
 const accessTokenSeconds = 5 * 60;
+const systemSessionRenewalMs = secondsPerDay * 1000;
 
 const defaultSystemUserId = "insaeng-system";
 const registryClientReference = "insaeng-registry";
@@ -104,6 +106,7 @@ function createBetterAuth(config: BetterAuthSourceOptions) {
         generateClientId: () => requestedClientId.getStore() ?? randomUUID(),
       }),
       oauthDeviceAuthorization(),
+      new InsaengPluginSource({ systemUserId }),
     ],
   });
   return auth;
@@ -142,13 +145,19 @@ export interface BetterAuthSource {
     changes: BetterAuthUserChanges,
   ): Promise<BetterAuthUser | null>;
   deleteUserSessions(userId: string): Promise<void>;
+  systemSessionHeaders(): Promise<Headers>;
 }
+
+type SystemSession = Awaited<
+  ReturnType<BetterAuth["api"]["insaengSystemSession"]>
+>;
 
 export class PostgresBetterAuthSource implements BetterAuthSource {
   static readonly defaultSystemUserId = defaultSystemUserId;
   static readonly requestedClientId = requestedClientId;
 
   readonly auth: BetterAuth;
+  private systemSession: Promise<SystemSession> | undefined;
 
   constructor(options: BetterAuthSourceOptions) {
     this.auth = createBetterAuth(options);
@@ -220,5 +229,17 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
   async deleteUserSessions(userId: string): Promise<void> {
     const { internalAdapter } = await this.auth.$context;
     await internalAdapter.deleteUserSessions(userId);
+  }
+
+  async systemSessionHeaders(): Promise<Headers> {
+    let session = await this.systemSession?.catch(() => undefined);
+    if (
+      session === undefined ||
+      session.expiresAt.getTime() - Date.now() < systemSessionRenewalMs
+    ) {
+      this.systemSession = this.auth.api.insaengSystemSession();
+      session = await this.systemSession;
+    }
+    return new Headers({ cookie: session.cookie });
   }
 }
