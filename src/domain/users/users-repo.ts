@@ -6,4 +6,5 @@ export interface UsersRepo {
   list(): Promise<User[]>;
   setRole(id: string, role: UserRole): Promise<void>;
   setBanned(id: string, banned: boolean): Promise<void>;
+  created(signal: AbortSignal): AsyncIterable<User>;
 }

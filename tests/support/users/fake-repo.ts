@@ -16,6 +16,7 @@ export function aUser(overrides: Partial<User> = {}): User {
 export class FakeUsersRepo implements UsersRepo {
   readonly users = new Map<string, User>();
   readonly setRoleCalls: { id: string; role: UserRole }[] = [];
+  readonly createdIds: string[] = [];
 
   constructor(...seed: User[]) {
     for (const user of seed) {
@@ -44,6 +45,15 @@ export class FakeUsersRepo implements UsersRepo {
 
   setBanned(id: string, banned: boolean): Promise<void> {
     return this.update(id, { banned });
+  }
+
+  async *created(): AsyncIterable<User> {
+    for (const id of this.createdIds) {
+      const user = await this.findById(id);
+      if (user !== undefined) {
+        yield user;
+      }
+    }
   }
 
   private update(id: string, changes: Partial<User>): Promise<void> {

@@ -166,4 +166,40 @@ describe("BetterAuthUsersRepo", () => {
       `Unknown user id ${id}`,
     );
   });
+
+  it("streams each user better-auth creates after the stream starts", async () => {
+    const controller = new AbortController();
+    const created = repo.created(controller.signal)[Symbol.asyncIterator]();
+    const first = created.next();
+
+    const alice = await createUser("alice.created@example.com");
+    const bob = await createUser("bob.created@example.com");
+
+    await expect(first).resolves.toEqual({
+      done: false,
+      value: {
+        id: alice.id,
+        email: "alice.created@example.com",
+        emailVerified: true,
+        name: "Alice",
+        role: "user",
+        banned: false,
+      },
+    });
+    await expect(created.next()).resolves.toMatchObject({
+      done: false,
+      value: { id: bob.id },
+    });
+    controller.abort();
+  });
+
+  it("ends the stream without an error when the signal aborts", async () => {
+    const controller = new AbortController();
+    const created = repo.created(controller.signal)[Symbol.asyncIterator]();
+    const next = created.next();
+
+    controller.abort();
+
+    await expect(next).resolves.toEqual({ done: true, value: undefined });
+  });
 });

@@ -55,6 +55,12 @@ export class BetterAuthUsersRepo implements UsersRepo {
     await this.source.deleteUserSessions(id);
   }
 
+  async *created(signal: AbortSignal): AsyncIterable<User> {
+    for await (const user of this.source.createdUsers(signal)) {
+      yield toUser(user);
+    }
+  }
+
   private async update(
     id: string,
     changes: BetterAuthUserChanges,
