@@ -27,6 +27,8 @@ const cli = {
   resource: "https://notes.apps.example.test",
 };
 const service = { clientId: "notes-service", kid: "notes-1" };
+const deviceClientId = "insaeng-device";
+const deviceCodeGrant = "urn:ietf:params:oauth:grant-type:device_code";
 const { privateKey, publicKey } = await generateKeyPair("EdDSA", {
   crv: "Ed25519",
   extractable: true,
@@ -81,6 +83,61 @@ async function registerServiceClient(): Promise<void> {
   );
 }
 
+async function registerDeviceClient(): Promise<void> {
+  const headers = await flow.sessionHeaders(
+    PostgresBetterAuthSource.defaultSystemUserId,
+  );
+  await PostgresBetterAuthSource.requestedClientId.run(deviceClientId, () =>
+    source.auth.api.adminCreateOAuthClient({
+      headers,
+      body: {
+        application_type: "native",
+        token_endpoint_auth_method: "none",
+        grant_types: [deviceCodeGrant, "refresh_token"],
+        scope: "openid offline_access",
+        skip_consent: true,
+        resources: [cli.resource],
+      },
+    }),
+  );
+}
+
+async function requestDeviceCode(): Promise<Record<string, string>> {
+  const response = await post("/api/auth/device/code", {
+    client_id: deviceClientId,
+    scope: "openid offline_access",
+    resource: cli.resource,
+  });
+  return (await response.json()) as Record<string, string>;
+}
+
+async function decideDevice(
+  decision: "approve" | "deny",
+  userCode: string,
+): Promise<{ claimed: Response; decided: Response }> {
+  const headers = await flow.sessionHeaders(await flow.createUser());
+  const query = new URLSearchParams({ user_code: userCode });
+  const claimed = await app.request(
+    `${flowBaseUrl}/api/auth/device?${query.toString()}`,
+    { headers },
+  );
+  headers.set("content-type", "application/json");
+  const decided = await app.request(
+    `${flowBaseUrl}/api/auth/device/${decision}`,
+    { method: "POST", headers, body: JSON.stringify({ userCode }) },
+  );
+  return { claimed, decided };
+}
+
+function pollDeviceToken(deviceCode: string): Promise<Response> {
+  return post("/api/auth/oauth2/token", {
+    grant_type: deviceCodeGrant,
+    device_code: deviceCode,
+    client_id: deviceClientId,
+    resource: cli.resource,
+  });
+}
+
 function clientAssertion(): Promise<string> {
   return new SignJWT()
     .setProtectedHeader({ alg: "EdDSA", kid: service.kid })
@@ -110,6 +167,7 @@ function refresh(refreshToken: string): Promise<Response> {
 beforeAll(async () => {
   await flow.registerPublicClient(cli, "insaeng CLI");
   await registerServiceClient();
+  await registerDeviceClient();
 });
 
 describe("AuthEndpointsRoute", () => {
@@ -182,6 +240,68 @@ describe("AuthEndpointsRoute", () => {
       await expect(response.json()).resolves.toMatchObject({ sub: userId });
     },
   );
+
+  it("issues tokens to a device a signed-in user approved", async () => {
+    const deviceCode = await requestDeviceCode();
+
+    const { claimed, decided } = await decideDevice(
+      "approve",
+      deviceCode.user_code ?? "",
+    );
+    const response = await pollDeviceToken(deviceCode.device_code ?? "");
+    const tokens = (await response.json()) as Record<string, string>;
+
+    expect(deviceCode.verification_uri).toBe(`${flowBaseUrl}/device`);
+    expect(claimed.status).toBe(200);
+    expect(decided.status).toBe(200);
+    expect(response.status).toBe(200);
+    expect(tokens.refresh_token).toEqual(expect.any(String));
+    const claims = decodeJwt(tokens.access_token ?? "");
+    expect(claims.client_id).toBe(deviceClientId);
+    expect(claims.aud).toContain(cli.resource);
+  });
+
+  it("refuses tokens to a device a signed-in user denied", async () => {
+    const deviceCode = await requestDeviceCode();
+
+    const { decided } = await decideDevice("deny", deviceCode.user_code ?? "");
+    const response = await pollDeviceToken(deviceCode.device_code ?? "");
+
+    expect(decided.status).toBe(200);
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+      error: "access_denied",
+    });
+  });
+
+  it("redirects an authorize request without a session to /login with the provider's signed query", async () => {
+    const query = new URLSearchParams({
+      response_type: "code",
+      client_id: cli.clientId,
+      redirect_uri: cli.redirectUri,
+      scope: "openid offline_access",
+      state: "state",
+      code_challenge: "challenge-challenge-challenge-challenge-0123",
+      code_challenge_method: "S256",
+      resource: cli.resource,
+    });
+
+    const response = await app.request(
+      `${flowBaseUrl}/api/auth/oauth2/authorize?${query.toString()}`,
+    );
+    const location = new URL(
+      response.headers.get("location") ?? "",
+      flowBaseUrl,
+    );
+
+    expect(response.status).toBe(302);
+    expect(location.pathname).toBe("/login");
+    expect(Object.fromEntries(location.searchParams)).toMatchObject({
+      ...Object.fromEntries(query),
+      exp: expect.any(String) as unknown,
+      sig: expect.any(String) as unknown,
+    });
+  });
 
   it.each([
     ["POST", "/api/auth/oauth2/register"],
