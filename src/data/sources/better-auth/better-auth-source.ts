@@ -1,35 +1,20 @@
 import { betterAuth } from "better-auth";
 import { admin, jwt } from "better-auth/plugins";
-import pg from "pg";
+import type pg from "pg";
 
 const secondsPerDay = 60 * 60 * 24;
 
-export interface BetterAuthSourceLogger {
-  warn(obj: object, msg: string): void;
-}
-
 export interface BetterAuthSourceOptions {
-  baseUrl: string;
-  secret: string;
-  googleClientId: string;
-  googleClientSecret: string;
-  cookieDomain: string;
-  databaseUrl: string;
-  logger: BetterAuthSourceLogger;
-  validateSchema?: boolean;
-}
-
-interface BetterAuthConfig {
   pool: pg.Pool;
   baseUrl: string;
   secret: string;
   googleClientId: string;
   googleClientSecret: string;
   cookieDomain: string;
-  validateSchema: boolean;
+  validateSchema?: boolean;
 }
 
-function createBetterAuth(config: BetterAuthConfig) {
+function createBetterAuth(config: BetterAuthSourceOptions) {
   return betterAuth({
     baseURL: config.baseUrl,
     secret: config.secret,
@@ -53,7 +38,7 @@ function createBetterAuth(config: BetterAuthConfig) {
         secure: true,
         sameSite: "lax",
       },
-      database: { validateSchema: config.validateSchema },
+      database: { validateSchema: config.validateSchema ?? true },
     },
     plugins: [
       admin(),
@@ -79,28 +64,13 @@ export interface BetterAuthSource {
   handler(request: Request): Promise<Response>;
   getSession(headers: Headers): Promise<BetterAuthSession | null>;
   getJwks(): Promise<BetterAuthJwks>;
-  close(): Promise<void>;
 }
 
 export class PostgresBetterAuthSource implements BetterAuthSource {
   readonly auth: BetterAuth;
-  private readonly pool: pg.Pool;
 
-  constructor({
-    databaseUrl,
-    logger,
-    validateSchema = true,
-    ...config
-  }: BetterAuthSourceOptions) {
-    this.pool = new pg.Pool({ connectionString: databaseUrl });
-    this.pool.on("error", (err) => {
-      logger.warn({ err }, "idle better-auth database client failed");
-    });
-    this.auth = createBetterAuth({
-      pool: this.pool,
-      validateSchema,
-      ...config,
-    });
+  constructor(options: BetterAuthSourceOptions) {
+    this.auth = createBetterAuth(options);
   }
 
   handler(request: Request): Promise<Response> {
@@ -113,9 +83,5 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
 
   getJwks(): Promise<BetterAuthJwks> {
     return this.auth.api.getJwks();
-  }
-
-  close(): Promise<void> {
-    return this.pool.end();
   }
 }

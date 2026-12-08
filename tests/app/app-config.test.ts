@@ -6,15 +6,34 @@ const databaseUrl = "postgres://app:secret@localhost:5432/app";
 const authIssuer = "https://auth.insaeng.test";
 const authAudience = "insaeng-service-template";
 const authJwksUrl = "https://auth.insaeng.test/.well-known/jwks.json";
+const baseUrl = "https://auth.apps.insaeng.test";
+const betterAuthSecret = "test-secret-that-is-at-least-32-characters-long";
+const googleClientId = "google-client-id";
+const googleClientSecret = "google-client-secret";
+const cookieDomain = "apps.insaeng.test";
 
 const requiredEnv = {
   DATABASE_URL: databaseUrl,
   AUTH_ISSUER: authIssuer,
   AUTH_AUDIENCE: authAudience,
   AUTH_JWKS_URL: authJwksUrl,
+  BASE_URL: baseUrl,
+  BETTER_AUTH_SECRET: betterAuthSecret,
+  GOOGLE_CLIENT_ID: googleClientId,
+  GOOGLE_CLIENT_SECRET: googleClientSecret,
+  COOKIE_DOMAIN: cookieDomain,
 };
 
-const authFields = { authIssuer, authAudience, authJwksUrl };
+const authFields = {
+  authIssuer,
+  authAudience,
+  authJwksUrl,
+  baseUrl,
+  betterAuthSecret,
+  googleClientId,
+  googleClientSecret,
+  cookieDomain,
+};
 
 function thrown(env: NodeJS.ProcessEnv): Error {
   try {
@@ -94,6 +113,11 @@ describe("EnvAppConfig", () => {
     expect(message).toMatch(/^- AUTH_ISSUER: /m);
     expect(message).toMatch(/^- AUTH_AUDIENCE: /m);
     expect(message).toMatch(/^- AUTH_JWKS_URL: /m);
+    expect(message).toMatch(/^- BASE_URL: /m);
+    expect(message).toMatch(/^- BETTER_AUTH_SECRET: /m);
+    expect(message).toMatch(/^- GOOGLE_CLIENT_ID: /m);
+    expect(message).toMatch(/^- GOOGLE_CLIENT_SECRET: /m);
+    expect(message).toMatch(/^- COOKIE_DOMAIN: /m);
   });
 
   it("rejects a DATABASE_URL that is not a URL", () => {
@@ -102,7 +126,7 @@ describe("EnvAppConfig", () => {
     );
   });
 
-  it.each(["AUTH_ISSUER", "AUTH_JWKS_URL"])(
+  it.each(["AUTH_ISSUER", "AUTH_JWKS_URL", "BASE_URL"])(
     "rejects an %s that is not a URL",
     (key) => {
       expect(errorMessage({ ...requiredEnv, [key]: "not a url" })).toMatch(
@@ -115,6 +139,12 @@ describe("EnvAppConfig", () => {
     expect(errorMessage({ ...requiredEnv, AUTH_AUDIENCE: "" })).toMatch(
       /^- AUTH_AUDIENCE: /m,
     );
+  });
+
+  it("rejects a BETTER_AUTH_SECRET shorter than 32 characters", () => {
+    expect(
+      errorMessage({ ...requiredEnv, BETTER_AUTH_SECRET: "too-short" }),
+    ).toMatch(/^- BETTER_AUTH_SECRET: /m);
   });
 
   it("rejects a LOG_LEVEL that pino does not know", () => {

@@ -1,4 +1,4 @@
-import pg from "pg";
+import type pg from "pg";
 import type { z } from "zod";
 
 export interface DbSource {
@@ -8,26 +8,17 @@ export interface DbSource {
     rowSchema: z.ZodType<Row>,
   ): Promise<Row[]>;
   ping(): Promise<boolean>;
-  close(): Promise<void>;
-}
-
-export interface DbSourceLogger {
-  warn(obj: object, msg: string): void;
 }
 
 export interface PostgresDbSourceOptions {
-  databaseUrl: string;
-  logger: DbSourceLogger;
+  pool: pg.Pool;
 }
 
 export class PostgresDbSource implements DbSource {
   private readonly pool: pg.Pool;
 
-  constructor({ databaseUrl, logger }: PostgresDbSourceOptions) {
-    this.pool = new pg.Pool({ connectionString: databaseUrl });
-    this.pool.on("error", (err) => {
-      logger.warn({ err }, "idle database client failed");
-    });
+  constructor({ pool }: PostgresDbSourceOptions) {
+    this.pool = pool;
   }
 
   async query<Row>(
@@ -46,9 +37,5 @@ export class PostgresDbSource implements DbSource {
     } catch {
       return false;
     }
-  }
-
-  close(): Promise<void> {
-    return this.pool.end();
   }
 }

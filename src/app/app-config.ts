@@ -20,6 +20,11 @@ const envSchema = z.object({
   AUTH_ISSUER: z.url(),
   AUTH_AUDIENCE: z.string().min(1),
   AUTH_JWKS_URL: z.url(),
+  BASE_URL: z.url(),
+  BETTER_AUTH_SECRET: z.string().min(32),
+  GOOGLE_CLIENT_ID: z.string().min(1),
+  GOOGLE_CLIENT_SECRET: z.string().min(1),
+  COOKIE_DOMAIN: z.string().min(1),
 });
 
 export interface AppConfig {
@@ -30,6 +35,11 @@ export interface AppConfig {
   authIssuer: string;
   authAudience: string;
   authJwksUrl: string;
+  baseUrl: string;
+  betterAuthSecret: string;
+  googleClientId: string;
+  googleClientSecret: string;
+  cookieDomain: string;
 }
 
 function formatIssues(error: z.ZodError): string {
@@ -48,6 +58,11 @@ export class EnvAppConfig implements AppConfig {
   readonly authIssuer: string;
   readonly authAudience: string;
   readonly authJwksUrl: string;
+  readonly baseUrl: string;
+  readonly betterAuthSecret: string;
+  readonly googleClientId: string;
+  readonly googleClientSecret: string;
+  readonly cookieDomain: string;
 
   constructor(env: NodeJS.ProcessEnv) {
     const result = envSchema.safeParse(env);
@@ -62,6 +77,11 @@ export class EnvAppConfig implements AppConfig {
       AUTH_ISSUER,
       AUTH_AUDIENCE,
       AUTH_JWKS_URL,
+      BASE_URL,
+      BETTER_AUTH_SECRET,
+      GOOGLE_CLIENT_ID,
+      GOOGLE_CLIENT_SECRET,
+      COOKIE_DOMAIN,
     } = result.data;
     this.port = PORT;
     this.databaseUrl = DATABASE_URL;
@@ -70,5 +90,10 @@ export class EnvAppConfig implements AppConfig {
     this.authIssuer = AUTH_ISSUER;
     this.authAudience = AUTH_AUDIENCE;
     this.authJwksUrl = AUTH_JWKS_URL;
+    this.baseUrl = BASE_URL;
+    this.betterAuthSecret = BETTER_AUTH_SECRET;
+    this.googleClientId = GOOGLE_CLIENT_ID;
+    this.googleClientSecret = GOOGLE_CLIENT_SECRET;
+    this.cookieDomain = COOKIE_DOMAIN;
   }
 }
