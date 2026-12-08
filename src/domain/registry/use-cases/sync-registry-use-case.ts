@@ -80,26 +80,7 @@ export class SyncRegistryUseCaseImpl implements SyncRegistryUseCase {
       appStatuses,
       identities,
     );
-    const inert = await this.listInertGrants.execute();
-    const inertByApp = new Map(
-      inert.apps.map(({ app, grants }) => [app, grants.length]),
-    );
-    const inertByClient = countBy(
-      inert.apps
-        .flatMap(({ grants }) => grants)
-        .filter((grant) => grant.subject.kind === "client"),
-      (grant) => grant.subject.id,
-    );
-    return {
-      apps: withInertCounts(appStatuses, (name) => {
-        const identity = identities.get(name);
-        return identity === undefined ? 0 : (inertByApp.get(identity) ?? 0);
-      }),
-      clients: withInertCounts(
-        clientStatuses,
-        (name) => inertByClient.get(name) ?? 0,
-      ),
-    };
+    return this.countInertGrants(appStatuses, clientStatuses, identities);
   }
 
   private async syncApps(declaredApps: DeclaredApp[], storedApps: App[]) {
@@ -238,5 +219,32 @@ export class SyncRegistryUseCaseImpl implements SyncRegistryUseCase {
       }
     }
     return statuses;
+  }
+
+  private async countInertGrants(
+    appStatuses: ReadonlyMap<string, SyncStatus>,
+    clientStatuses: ReadonlyMap<string, SyncStatus>,
+    identities: ReadonlyMap<string, string>,
+  ): Promise<SyncRegistryOutput> {
+    const inert = await this.listInertGrants.execute();
+    const inertByApp = new Map(
+      inert.apps.map(({ app, grants }) => [app, grants.length]),
+    );
+    const inertByClient = countBy(
+      inert.apps
+        .flatMap(({ grants }) => grants)
+        .filter((grant) => grant.subject.kind === "client"),
+      (grant) => grant.subject.id,
+    );
+    return {
+      apps: withInertCounts(appStatuses, (name) => {
+        const identity = identities.get(name);
+        return identity === undefined ? 0 : (inertByApp.get(identity) ?? 0);
+      }),
+      clients: withInertCounts(
+        clientStatuses,
+        (name) => inertByClient.get(name) ?? 0,
+      ),
+    };
   }
 }
