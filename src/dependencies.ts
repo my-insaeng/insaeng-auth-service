@@ -10,8 +10,10 @@ import { BetterAuthRoute } from "./app/http/better-auth/better-auth-route.js";
 import { HealthRoute } from "./app/http/health/health-route.js";
 import { HonoHttpServer } from "./app/http/http-server.js";
 import type { HttpServer } from "./app/http/http-server.js";
+import { BetterAuthEndpointsRepo } from "./data/auth-endpoints/auth-endpoints-repo.js";
 import { PostgresBetterAuthSource } from "./data/sources/better-auth/better-auth-source.js";
 import { PostgresDbSource } from "./data/sources/db/db-source.js";
+import { HandleAuthRequestUseCaseImpl } from "./domain/auth-endpoints/use-cases/handle-auth-request-use-case.js";
 
 const authzDir = fileURLToPath(new URL("../authz", import.meta.url));
 
@@ -45,8 +47,10 @@ export function createDependencies(config: AppConfig): Dependencies {
     googleClientSecret: config.googleClientSecret,
     cookieDomain: config.cookieDomain,
   });
+  const authEndpointsRepo = new BetterAuthEndpointsRepo(betterAuth);
 
   // Domain
+  const handleAuthRequest = new HandleAuthRequestUseCaseImpl(authEndpointsRepo);
 
   // App
   const server: HttpServer = new HonoHttpServer({
@@ -54,7 +58,7 @@ export function createDependencies(config: AppConfig): Dependencies {
     authentication: new BearerAuthenticationMiddleware(auth.verifyAccessToken),
     publicRoutes: [
       new HealthRoute(() => db.ping()),
-      new BetterAuthRoute((request) => betterAuth.handler(request)),
+      new BetterAuthRoute(handleAuthRequest),
     ],
   });
 
