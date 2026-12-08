@@ -40,7 +40,10 @@ export function hasAdminRole(user: SessionUser): boolean {
     .includes(ADMIN_ROLE);
 }
 
-export function isBanActive(user: SessionUser, now: Date): boolean {
+export function isBanActive(
+  user: Pick<SessionUser, "banned" | "banExpires">,
+  now: Date,
+): boolean {
   return user.banned && (user.banExpires === null || user.banExpires > now);
 }
 

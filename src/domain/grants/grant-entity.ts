@@ -13,6 +13,12 @@ export interface Grant {
   readonly role: string;
 }
 
+export interface PrincipalRoles {
+  readonly roles: readonly string[];
+  readonly email?: string;
+  readonly name?: string;
+}
+
 export function sameSubject(left: GrantSubject, right: GrantSubject): boolean {
   return left.kind === right.kind && left.id === right.id;
 }
