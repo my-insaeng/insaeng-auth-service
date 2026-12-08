@@ -416,6 +416,16 @@ describe("PostgresBetterAuthSource", () => {
     ).rejects.toMatchObject({ statusCode: 401 });
   });
 
+  it("renews the system session once it is deleted", async () => {
+    const cached = await source.getSession(await source.systemSessionHeaders());
+    const { internalAdapter } = await source.auth.$context;
+    await internalAdapter.deleteSession(cached?.session.token ?? "");
+
+    await expect(source.listOAuthResources()).resolves.toEqual(
+      expect.any(Array),
+    );
+  });
+
   it("issues a resource-bound EdDSA JWT and a refresh token through code and PKCE", async () => {
     const { response } = await signInThroughCli(personId);
     const tokens = (await response.json()) as Record<string, string>;

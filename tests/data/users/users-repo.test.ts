@@ -68,6 +68,7 @@ describe("BetterAuthUsersRepo", () => {
       name: "Alice",
       role: "user",
       banned: false,
+      system: false,
     });
     await expect(repo.findByEmail("MIXED.case@example.com")).resolves.toEqual(
       expect.objectContaining({ id: created.id }),
@@ -120,6 +121,18 @@ describe("BetterAuthUsersRepo", () => {
 
     await expect(repo.findById(created.id)).resolves.toEqual(
       expect.objectContaining({ role: "user" }),
+    );
+  });
+
+  it("marks only the internal system user as the system user", async () => {
+    const created = await createUser();
+    await source.systemSessionHeaders();
+
+    await expect(
+      repo.findById(PostgresBetterAuthSource.defaultSystemUserId),
+    ).resolves.toEqual(expect.objectContaining({ system: true, role: "user" }));
+    await expect(repo.findById(created.id)).resolves.toEqual(
+      expect.objectContaining({ system: false }),
     );
   });
 
@@ -189,6 +202,7 @@ describe("BetterAuthUsersRepo", () => {
         name: "Alice",
         role: "user",
         banned: false,
+        system: false,
       },
     });
     await expect(created.next()).resolves.toMatchObject({

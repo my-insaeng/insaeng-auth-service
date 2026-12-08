@@ -9,6 +9,7 @@ export function aUser(overrides: Partial<User> = {}): User {
     name: "Alice",
     role: "user",
     banned: false,
+    system: false,
     ...overrides,
   };
 }

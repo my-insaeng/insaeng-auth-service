@@ -33,7 +33,7 @@ export class BanUserUseCaseImpl implements BanUserUseCase {
       throw new CannotBanSelf(id);
     }
     const user = await this.repo.findById(id);
-    if (user === undefined) {
+    if (user === undefined || user.system) {
       throw new NotFound(id);
     }
     await this.repo.setBanned(id, banned);

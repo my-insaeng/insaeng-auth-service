@@ -7,6 +7,7 @@ export interface User {
   readonly name: string;
   readonly role: UserRole;
   readonly banned: boolean;
+  readonly system: boolean;
 }
 
 export function normalizeEmail(email: string): string {

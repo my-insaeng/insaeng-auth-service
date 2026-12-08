@@ -5,6 +5,7 @@ import type {
   BetterAuthUser,
   BetterAuthUserChanges,
 } from "../sources/better-auth/better-auth-source.js";
+import { InsaengPluginSource } from "../sources/better-auth/insaeng-plugin-source.js";
 
 function toUserRole(role: string | undefined): UserRole {
   return role === "admin" ? "admin" : "user";
@@ -18,6 +19,7 @@ function toUser(user: BetterAuthUser): User {
     name: user.name,
     role: toUserRole(user.role),
     banned: user.banned === true,
+    system: user.role === InsaengPluginSource.systemRole,
   };
 }
 

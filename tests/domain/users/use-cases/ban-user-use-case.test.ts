@@ -25,6 +25,7 @@ function buildBanUser() {
     aUser({ id: "ada", email: "ada@example.com", role: "admin" }),
     aUser({ id: "alice" }),
     aUser({ id: "carol", email: "carol@example.com", banned: true }),
+    aUser({ id: "insaeng-system", system: true }),
   );
   const banUser = new BanUserUseCaseImpl(repo, assertCan);
   return { repo, banUser };
@@ -71,5 +72,14 @@ describe("BanUserUseCaseImpl", () => {
     await expect(
       banUser.execute({ id: "missing", banned: true, caller: ada }),
     ).rejects.toBeInstanceOf(NotFound);
+  });
+
+  it("throws NotFound for the system user and keeps it unbanned", async () => {
+    const { repo, banUser } = buildBanUser();
+
+    await expect(
+      banUser.execute({ id: "insaeng-system", banned: true, caller: ada }),
+    ).rejects.toBeInstanceOf(NotFound);
+    expect(repo.users.get("insaeng-system")?.banned).toBe(false);
   });
 });
