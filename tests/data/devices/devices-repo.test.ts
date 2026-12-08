@@ -82,6 +82,27 @@ describe("BetterAuthDevicesRepo", () => {
     });
   });
 
+  it("signs out only the revoked device, leaving the user's other devices on the client", async () => {
+    const userId = await flow.createUser();
+    const laptopToken = await signInDevice(userId);
+    const [laptop] = await repo.listByUser(userId);
+    const phoneToken = await signInDevice(userId);
+    const phone = (await repo.listByUser(userId)).find(
+      (device) => device.id !== laptop?.id,
+    );
+
+    await repo.revoke(phone?.id ?? "");
+    const phoneRefresh = await flow.refresh(phoneToken, client);
+    const laptopRefresh = await flow.refresh(laptopToken, client);
+
+    expect(phoneRefresh).toMatchObject({
+      status: 400,
+      body: { error: "invalid_grant" },
+    });
+    expect(laptopRefresh.status).toBe(200);
+    await expect(repo.listByUser(userId)).resolves.toHaveLength(1);
+  });
+
   it("leaves out expired tokens", async () => {
     const userId = await flow.createUser();
     await signInDevice(userId);
