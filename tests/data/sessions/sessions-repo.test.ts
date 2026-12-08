@@ -79,80 +79,12 @@ async function ban(userId: string, banExpires: Date | null): Promise<void> {
 }
 
 describe("BetterAuthSessionsRepo", () => {
-  it("finds a signed-in user's session", async () => {
-    const signedIn = await signIn("person@example.test");
-
-    await expect(
-      repo.findByCookieHeader(signedIn.cookieHeader),
-    ).resolves.toEqual({
-      userId: signedIn.userId,
-      email: "person@example.test",
-      name: "Name of person@example.test",
-      isAdmin: false,
-      isBanned: false,
-      expiresAt: signedIn.expiresAt,
-    });
-  });
-
-  it("marks an admin among several roles", async () => {
-    const signedIn = await signIn("admin@example.test", {
+  it("finds a signed-in user's session in better-auth's shape without its token", async () => {
+    const signedIn = await signIn("person@example.test", {
       role: "user,admin",
     });
 
-    await expect(
-      repo.findByCookieHeader(signedIn.cookieHeader),
-    ).resolves.toMatchObject({ isAdmin: true });
-  });
-
-  it("marks a user banned without an end", async () => {
-    const signedIn = await signIn("banned@example.test");
-    await ban(signedIn.userId, null);
-
-    await expect(
-      repo.findByCookieHeader(signedIn.cookieHeader),
-    ).resolves.toMatchObject({ isBanned: true });
-  });
-
-  it("marks a user banned until a future time", async () => {
-    const signedIn = await signIn("suspended@example.test");
-    await ban(signedIn.userId, new Date(Date.now() + dayInMs));
-
-    await expect(
-      repo.findByCookieHeader(signedIn.cookieHeader),
-    ).resolves.toMatchObject({ isBanned: true });
-  });
-
-  it("treats a ban that has ended as lifted", async () => {
-    const signedIn = await signIn("pardoned@example.test");
-    await ban(signedIn.userId, new Date(Date.now() - dayInMs));
-
-    await expect(
-      repo.findByCookieHeader(signedIn.cookieHeader),
-    ).resolves.toMatchObject({ isBanned: false });
-  });
-
-  it.each([undefined, ""])(
-    "finds no session for the cookie header %j",
-    async (cookieHeader) => {
-      await expect(
-        repo.findByCookieHeader(cookieHeader),
-      ).resolves.toBeUndefined();
-    },
-  );
-
-  it("finds no session for a cookie with a bad signature", async () => {
-    const signedIn = await signIn("forger@example.test");
-    const forged = signedIn.cookieHeader.replace(/\.[^.]+$/, ".forged");
-
-    await expect(repo.findByCookieHeader(forged)).resolves.toBeUndefined();
-  });
-
-  it("finds the current session in better-auth's shape without its token", async () => {
-    const signedIn = await signIn("current@example.test", {
-      role: "admin",
-    });
-
-    const { current, setCookies } = await repo.findCurrent(
+    const { current, setCookies } = await repo.findByCookieHeader(
       signedIn.cookieHeader,
     );
 
@@ -166,11 +98,11 @@ describe("BetterAuthSessionsRepo", () => {
       },
       user: {
         id: signedIn.userId,
-        email: "current@example.test",
-        name: "Name of current@example.test",
+        email: "person@example.test",
+        name: "Name of person@example.test",
         image: null,
         emailVerified: true,
-        role: "admin",
+        role: "user,admin",
         banned: false,
         banReason: null,
         banExpires: null,
@@ -180,6 +112,16 @@ describe("BetterAuthSessionsRepo", () => {
     expect(setCookies).toEqual([]);
   });
 
+  it("finds a banned user's ban and its end", async () => {
+    const signedIn = await signIn("suspended@example.test");
+    const banExpires = new Date(Date.now() + dayInMs);
+    await ban(signedIn.userId, banExpires);
+
+    const { current } = await repo.findByCookieHeader(signedIn.cookieHeader);
+
+    expect(current?.user).toMatchObject({ banned: true, banExpires });
+  });
+
   it("refreshes the session cookie once a day has passed", async () => {
     const signedIn = await signIn("returning@example.test");
     const context = await source.auth.$context;
@@ -187,7 +129,7 @@ describe("BetterAuthSessionsRepo", () => {
       expiresAt: new Date(Date.now() + 6 * dayInMs - 60_000),
     });
 
-    const { current, setCookies } = await repo.findCurrent(
+    const { current, setCookies } = await repo.findByCookieHeader(
       signedIn.cookieHeader,
     );
 
@@ -202,12 +144,21 @@ describe("BetterAuthSessionsRepo", () => {
   });
 
   it.each([undefined, ""])(
-    "finds no current session for the cookie header %j",
+    "finds no session for the cookie header %j",
     async (cookieHeader) => {
-      await expect(repo.findCurrent(cookieHeader)).resolves.toEqual({
+      await expect(repo.findByCookieHeader(cookieHeader)).resolves.toEqual({
         current: null,
         setCookies: [],
       });
     },
   );
+
+  it("finds no session for a cookie with a bad signature", async () => {
+    const signedIn = await signIn("forger@example.test");
+    const forged = signedIn.cookieHeader.replace(/\.[^.]+$/, ".forged");
+
+    await expect(repo.findByCookieHeader(forged)).resolves.toMatchObject({
+      current: null,
+    });
+  });
 });

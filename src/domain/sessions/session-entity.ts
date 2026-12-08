@@ -1,15 +1,6 @@
 export const ADMIN_ROLE = "admin";
 
-export interface Session {
-  readonly userId: string;
-  readonly email: string;
-  readonly name: string;
-  readonly isAdmin: boolean;
-  readonly isBanned: boolean;
-  readonly expiresAt: Date;
-}
-
-export interface CurrentSessionUser {
+export interface SessionUser {
   readonly id: string;
   readonly email: string;
   readonly name: string;
@@ -23,7 +14,7 @@ export interface CurrentSessionUser {
   readonly updatedAt: Date;
 }
 
-export interface CurrentSession {
+export interface Session {
   readonly session: {
     readonly id: string;
     readonly userId: string;
@@ -34,10 +25,21 @@ export interface CurrentSession {
     readonly createdAt: Date;
     readonly updatedAt: Date;
   };
-  readonly user: CurrentSessionUser;
+  readonly user: SessionUser;
 }
 
-export interface CurrentSessionLookup {
-  readonly current: CurrentSession | null;
+export interface SessionLookup {
+  readonly current: Session | null;
   readonly setCookies: readonly string[];
+}
+
+export function hasAdminRole(user: SessionUser): boolean {
+  return (user.role ?? "")
+    .split(",")
+    .map((name) => name.trim())
+    .includes(ADMIN_ROLE);
+}
+
+export function isBanActive(user: SessionUser, now: Date): boolean {
+  return user.banned && (user.banExpires === null || user.banExpires > now);
 }

@@ -8,6 +8,7 @@ import {
 
 const cookieHeader = "__Secure-better-auth.session_token=abc";
 const now = new Date("2026-01-01T00:00:00.000Z");
+const dayInMs = 24 * 60 * 60 * 1000;
 
 function buildResolveSessionCaller(session?: Session) {
   const repo = new FakeSessionsRepo(
@@ -29,8 +30,10 @@ describe("ResolveSessionCallerUseCaseImpl", () => {
     });
   });
 
-  it("gives an admin the admin role", async () => {
-    const resolve = buildResolveSessionCaller(aSession({ isAdmin: true }));
+  it("gives an admin among several roles the admin role", async () => {
+    const resolve = buildResolveSessionCaller(
+      aSession({ role: "user, admin" }),
+    );
 
     await expect(resolve.execute(cookieHeader)).resolves.toMatchObject({
       roles: ["admin"],
@@ -50,16 +53,29 @@ describe("ResolveSessionCallerUseCaseImpl", () => {
   });
 
   it("resolves no caller for an expired session", async () => {
-    const resolve = buildResolveSessionCaller(aSession({ expiresAt: now }));
+    const resolve = buildResolveSessionCaller(aSession({}, now));
 
     await expect(resolve.execute(cookieHeader)).resolves.toBeUndefined();
   });
 
-  it("resolves no caller for a banned admin", async () => {
+  it.each([
+    ["without an end", null],
+    ["until a future time", new Date(now.getTime() + dayInMs)],
+  ])("resolves no caller for an admin banned %s", async (_, banExpires) => {
     const resolve = buildResolveSessionCaller(
-      aSession({ isBanned: true, isAdmin: true }),
+      aSession({ role: "admin", banned: true, banExpires }),
     );
 
     await expect(resolve.execute(cookieHeader)).resolves.toBeUndefined();
+  });
+
+  it("resolves a user whose ban has ended", async () => {
+    const resolve = buildResolveSessionCaller(
+      aSession({ banned: true, banExpires: new Date(now.getTime() - dayInMs) }),
+    );
+
+    await expect(resolve.execute(cookieHeader)).resolves.toMatchObject({
+      id: "alice",
+    });
   });
 });

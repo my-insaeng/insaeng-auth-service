@@ -1,8 +1,6 @@
-import {
-  ADMIN_ROLE,
-  type CurrentSession,
-  type CurrentSessionLookup,
-  type Session,
+import type {
+  Session,
+  SessionLookup,
 } from "../../domain/sessions/session-entity.js";
 import type { SessionsRepo } from "../../domain/sessions/sessions-repo.js";
 import type {
@@ -10,39 +8,12 @@ import type {
   BetterAuthSource,
 } from "../sources/better-auth/better-auth-source.js";
 
-type BetterAuthUser = BetterAuthSession["user"];
-
 export class BetterAuthSessionsRepo implements SessionsRepo {
-  constructor(
-    private readonly source: BetterAuthSource,
-    private readonly now: () => Date = () => new Date(),
-  ) {}
+  constructor(private readonly source: BetterAuthSource) {}
 
   async findByCookieHeader(
     cookieHeader: string | undefined,
-  ): Promise<Session | undefined> {
-    if (cookieHeader === undefined || cookieHeader === "") {
-      return undefined;
-    }
-    const found = await this.source.getSession(
-      new Headers({ cookie: cookieHeader }),
-    );
-    if (found === null) {
-      return undefined;
-    }
-    return {
-      userId: found.user.id,
-      email: found.user.email,
-      name: found.user.name,
-      isAdmin: hasAdminRole(found.user.role),
-      isBanned: this.isBanned(found.user),
-      expiresAt: found.session.expiresAt,
-    };
-  }
-
-  async findCurrent(
-    cookieHeader: string | undefined,
-  ): Promise<CurrentSessionLookup> {
+  ): Promise<SessionLookup> {
     if (cookieHeader === undefined || cookieHeader === "") {
       return { current: null, setCookies: [] };
     }
@@ -50,30 +21,13 @@ export class BetterAuthSessionsRepo implements SessionsRepo {
       new Headers({ cookie: cookieHeader }),
     );
     return {
-      current: session === null ? null : toCurrentSession(session),
+      current: session === null ? null : toSession(session),
       setCookies,
     };
   }
-
-  private isBanned(user: BetterAuthUser): boolean {
-    if (user.banned !== true) {
-      return false;
-    }
-    return user.banExpires == null || user.banExpires > this.now();
-  }
 }
 
-function hasAdminRole(role: string | null | undefined): boolean {
-  return (role ?? "")
-    .split(",")
-    .map((name) => name.trim())
-    .includes(ADMIN_ROLE);
-}
-
-function toCurrentSession({
-  session,
-  user,
-}: BetterAuthSession): CurrentSession {
+function toSession({ session, user }: BetterAuthSession): Session {
   return {
     session: {
       id: session.id,
