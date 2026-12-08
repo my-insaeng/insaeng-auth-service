@@ -4,6 +4,7 @@ import {
   ClientGrantsAreDeclared,
   UnknownApp,
   UnknownRole,
+  UnknownUser,
 } from "../../../domain/grants/grant-entity.js";
 import type { GrantRoleUseCase } from "../../../domain/grants/use-cases/grant-role-use-case.js";
 import type { ListGrantsUseCase } from "../../../domain/grants/use-cases/list-grants-use-case.js";
@@ -62,7 +63,9 @@ const grantRoleOperation = createRoute({
     401: unauthenticatedResponseSchema,
     403: problemResponseSchema("The caller may not write grants"),
     409: problemResponseSchema("Client grants are declared in Git"),
-    422: problemResponseSchema("The app or role is not registered"),
+    422: problemResponseSchema(
+      "The app or role is not registered, or the user does not exist",
+    ),
     500: problemResponseSchema("Unexpected error"),
   },
 });
@@ -85,7 +88,11 @@ const revokeRoleOperation = createRoute({
 });
 
 const grantsErrorHandler = createProblemErrorHandler((error) => {
-  if (error instanceof UnknownApp || error instanceof UnknownRole) {
+  if (
+    error instanceof UnknownApp ||
+    error instanceof UnknownRole ||
+    error instanceof UnknownUser
+  ) {
     return { status: 422, detail: error.message };
   }
   if (error instanceof ClientGrantsAreDeclared) {

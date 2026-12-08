@@ -64,6 +64,14 @@ export class UnknownRole extends Error {
   }
 }
 
+export class UnknownUser extends Error {
+  override readonly name = "UnknownUser";
+
+  constructor(readonly userId: string) {
+    super(`User ${userId} does not exist`);
+  }
+}
+
 export class ClientGrantsAreDeclared extends Error {
   override readonly name = "ClientGrantsAreDeclared";
 

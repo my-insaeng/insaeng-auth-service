@@ -146,6 +146,7 @@ export function createDependencies(config: AppConfig): Dependencies {
   const grantRole = new GrantRoleUseCaseImpl(
     grantsRepo,
     registryStoreRepo,
+    usersRepo,
     assertCan,
   );
   const revokeRole = new RevokeRoleUseCaseImpl(grantsRepo, assertCan);
