@@ -121,6 +121,36 @@ describe("main", () => {
     await service.stop();
   });
 
+  it("returns a declined Google sign-in to the app with its error and expires the state cookie", async () => {
+    const service = await main(env);
+    const origin = `http://localhost:${String(service.port)}`;
+    const started = await fetch(`${origin}/api/auth/sign-in/social`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        provider: "google",
+        callbackURL: "https://notes.apps.insaeng.test/",
+      }),
+    });
+    const { url } = (await started.json()) as { url: string };
+    const state = new URL(url).searchParams.get("state") ?? "";
+    const stateCookie = started.headers.getSetCookie()[0]?.split(";")[0] ?? "";
+
+    const response = await fetch(
+      `${origin}/api/auth/callback/google?state=${state}&error=access_denied`,
+      { headers: { Cookie: stateCookie }, redirect: "manual" },
+    );
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(
+      "https://notes.apps.insaeng.test/?error=access_denied",
+    );
+    expect(response.headers.getSetCookie()).toEqual([
+      "__Secure-better-auth.state=; Max-Age=0; Domain=apps.insaeng.test; Path=/; HttpOnly; Secure; SameSite=Lax",
+    ]);
+    await service.stop();
+  });
+
   it("keeps serving after an idle database client fails", async () => {
     const service = await main(env);
     const readyz = `http://localhost:${String(service.port)}/readyz`;

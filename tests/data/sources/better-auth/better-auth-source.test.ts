@@ -464,6 +464,45 @@ describe("PostgresBetterAuthSource", () => {
     await expect(second.json()).resolves.toMatchObject({ error: "slow_down" });
   });
 
+  it("checks the callback's state against the state cookie and redirects a provider error to the error URL", async () => {
+    const errorCallbackURL = "https://notes.apps.example.test/inbox";
+    const started = await source.signInSocial({
+      provider: "google",
+      callbackURL: "https://notes.apps.example.test/",
+      errorCallbackURL,
+    });
+    const state = new URL(started.url).searchParams.get("state") ?? "";
+    const stateCookie = started.setCookies[0]?.split(";")[0] ?? "";
+
+    const { url, setCookies } = await source.callbackOAuth({
+      providerId: "google",
+      query: { state, error: "access_denied" },
+      headers: new Headers({ cookie: stateCookie }),
+    });
+
+    expect(url).toBe(`${errorCallbackURL}?error=access_denied`);
+    expect(setCookies).toEqual([
+      expect.stringMatching(/^__Secure-better-auth\.state=; Max-Age=0;/),
+    ]);
+  });
+
+  it("refuses a callback whose state cookie is missing", async () => {
+    const started = await source.signInSocial({
+      provider: "google",
+      callbackURL: "https://notes.apps.example.test/",
+      errorCallbackURL: "https://notes.apps.example.test/",
+    });
+    const state = new URL(started.url).searchParams.get("state") ?? "";
+
+    const { url } = await source.callbackOAuth({
+      providerId: "google",
+      query: { state, code: "code-1" },
+      headers: new Headers(),
+    });
+
+    expect(new URL(url).searchParams.get("error")).toBe("state_mismatch");
+  });
+
   it("refuses requests while its tables are missing", async () => {
     const unmigrated = new PostgresBetterAuthSource({
       ...options,

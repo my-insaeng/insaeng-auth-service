@@ -1,4 +1,6 @@
 import { type OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
+import type { Context } from "hono";
+import type { CompleteSignInUseCase } from "../../../domain/sign-in/use-cases/complete-sign-in-use-case.js";
 import type { StartSignInUseCase } from "../../../domain/sign-in/use-cases/start-sign-in-use-case.js";
 import type { HttpRoute } from "../http-server.js";
 import { problemResponseSchema } from "../problem-schema.js";
@@ -36,8 +38,41 @@ const startSignInOperation = createRoute({
   },
 });
 
+const completeSignInOperation = createRoute({
+  method: "get",
+  path: "/api/auth/callback/google",
+  tags: ["sign-in"],
+  summary: "Finish signing in with Google",
+  request: {
+    query: z.object({
+      code: z.string().optional(),
+      state: z.string().optional(),
+      error: z.string().optional(),
+      error_description: z.string().optional(),
+      iss: z.string().optional(),
+    }),
+  },
+  responses: {
+    302: {
+      description:
+        "Back to the URL sign-in started with, with the session cookie set, or to its error URL with an `error` code",
+      headers: z.object({ Location: z.string() }),
+    },
+    500: problemResponseSchema("Unexpected error"),
+  },
+});
+
+function appendSetCookies(c: Context, setCookies: readonly string[]): void {
+  for (const cookie of setCookies) {
+    c.header("Set-Cookie", cookie, { append: true });
+  }
+}
+
 export class SignInRoute implements HttpRoute {
-  constructor(private readonly startSignIn: StartSignInUseCase) {}
+  constructor(
+    private readonly startSignIn: StartSignInUseCase,
+    private readonly completeSignIn: CompleteSignInUseCase,
+  ) {}
 
   register(app: OpenAPIHono): void {
     app.openapi(startSignInOperation, async (c) => {
@@ -46,10 +81,18 @@ export class SignInRoute implements HttpRoute {
         provider,
         redirect: callbackURL,
       });
-      for (const cookie of setCookies) {
-        c.header("Set-Cookie", cookie, { append: true });
-      }
+      appendSetCookies(c, setCookies);
       return c.json({ url: location, redirect: true as const }, 200);
+    });
+
+    app.openapi(completeSignInOperation, async (c) => {
+      const { location, setCookies } = await this.completeSignIn.execute({
+        provider: "google",
+        cookie: c.req.header("cookie"),
+        query: c.req.valid("query"),
+      });
+      appendSetCookies(c, setCookies);
+      return c.redirect(location, 302);
     });
   }
 }

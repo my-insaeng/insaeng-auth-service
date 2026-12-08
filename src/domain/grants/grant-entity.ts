@@ -38,3 +38,36 @@ export function grantsOfClient(client: Client): Grant[] {
 export function appDefinesRole(app: App, role: string): boolean {
   return app.roles.some(({ name }) => name === role);
 }
+
+export class UnknownApp extends Error {
+  override readonly name = "UnknownApp";
+
+  constructor(readonly app: string) {
+    super(`App ${app} is not registered or is disabled`);
+  }
+}
+
+export class UnknownRole extends Error {
+  override readonly name = "UnknownRole";
+
+  constructor(
+    readonly app: string,
+    readonly role: string,
+  ) {
+    super(`App ${app} does not define role ${role}`);
+  }
+}
+
+export class ClientGrantsAreDeclared extends Error {
+  override readonly name = "ClientGrantsAreDeclared";
+
+  constructor(readonly clientId: string) {
+    super(`Client ${clientId} grants are declared on its Client resource`);
+  }
+}
+
+export function requireUserSubject(subject: GrantSubject): void {
+  if (subject.kind !== "user") {
+    throw new ClientGrantsAreDeclared(subject.id);
+  }
+}
