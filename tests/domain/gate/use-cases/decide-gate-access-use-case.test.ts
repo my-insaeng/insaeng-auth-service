@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { GateDenialReason } from "../../../../src/domain/gate/gate-entity.js";
+import type { AuthzDenialReason } from "../../../../src/domain/gate/gate-entity.js";
 import {
   DecideGateAccessUseCaseImpl,
   type DecideGateAccessInput,
@@ -33,7 +33,7 @@ function buildGate({ apps = [notes] }: { apps?: App[] } = {}) {
   return { bearers, decide };
 }
 
-function denial(reason: GateDenialReason) {
+function denial(reason: AuthzDenialReason) {
   return { outcome: "deny", reason };
 }
 

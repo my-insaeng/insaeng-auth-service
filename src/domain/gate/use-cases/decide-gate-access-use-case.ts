@@ -6,8 +6,8 @@ import {
   bearerToken,
   isPresentHeader,
   type GateCredential,
-  type GateDecision,
-  type GateDenialReason,
+  type AuthzDecision,
+  type AuthzDenialReason,
 } from "../gate-entity.js";
 
 export interface DecideGateAccessInput {
@@ -17,7 +17,7 @@ export interface DecideGateAccessInput {
 }
 
 export interface DecideGateAccessUseCase {
-  execute(input: DecideGateAccessInput): Promise<GateDecision>;
+  execute(input: DecideGateAccessInput): Promise<AuthzDecision>;
 }
 
 export class DecideGateAccessUseCaseImpl implements DecideGateAccessUseCase {
@@ -29,7 +29,7 @@ export class DecideGateAccessUseCaseImpl implements DecideGateAccessUseCase {
   async execute({
     host,
     authorizationHeader,
-  }: DecideGateAccessInput): Promise<GateDecision> {
+  }: DecideGateAccessInput): Promise<AuthzDecision> {
     const app = await this.enabledAppIdentity(host);
     if (app === undefined) {
       return deny("unknown_app");
@@ -56,7 +56,7 @@ export class DecideGateAccessUseCaseImpl implements DecideGateAccessUseCase {
   private async decideBearer(
     app: string,
     authorizationHeader: string,
-  ): Promise<GateDecision> {
+  ): Promise<AuthzDecision> {
     const token = bearerToken(authorizationHeader);
     const principal =
       token === undefined
@@ -72,10 +72,10 @@ function allow(
   app: string,
   credential: GateCredential,
   principal: Principal,
-): GateDecision {
+): AuthzDecision {
   return { outcome: "allow", app, credential, principal };
 }
 
-function deny(reason: GateDenialReason): GateDecision {
+function deny(reason: AuthzDenialReason): AuthzDecision {
   return { outcome: "deny", reason };
 }
