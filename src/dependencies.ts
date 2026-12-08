@@ -8,6 +8,7 @@ import type { AppConfig } from "./app/app-config.js";
 import { AuthEndpointsRoute } from "./app/http/auth-endpoints/auth-endpoints-route.js";
 import { DevicesRoute } from "./app/http/devices/devices-route.js";
 import { HealthRoute } from "./app/http/health/health-route.js";
+import { AdminGrantsRoute } from "./app/http/admin/admin-grants-route.js";
 import { AdminRegistryRoute } from "./app/http/admin/admin-registry-route.js";
 import { AdminUsersRoute } from "./app/http/admin/admin-users-route.js";
 import { HonoHttpServer } from "./app/http/http-server.js";
@@ -38,6 +39,7 @@ import { VerifyRequestUseCaseImpl } from "./domain/authz-decisions/use-cases/ver
 import { ListDevicesUseCaseImpl } from "./domain/devices/use-cases/list-devices-use-case.js";
 import { RevokeDeviceUseCaseImpl } from "./domain/devices/use-cases/revoke-device-use-case.js";
 import { ListInertGrantsUseCaseImpl } from "./domain/grants/use-cases/list-inert-grants-use-case.js";
+import { ListGrantsUseCaseImpl } from "./domain/grants/use-cases/list-grants-use-case.js";
 import { RolesForPrincipalUseCaseImpl } from "./domain/grants/use-cases/roles-for-principal-use-case.js";
 import { ReadRegistryStatusUseCaseImpl } from "./domain/registry/use-cases/read-registry-status-use-case.js";
 import { ResolveSessionCallerUseCaseImpl } from "./domain/sessions/use-cases/resolve-session-caller-use-case.js";
@@ -122,6 +124,7 @@ export function createDependencies(config: AppConfig): Dependencies {
   const getDiscoveryMetadata = new GetDiscoveryMetadataUseCaseImpl(
     authEndpointsRepo,
   );
+  const listGrants = new ListGrantsUseCaseImpl(grantsRepo, assertCan);
   const rolesForPrincipal = new RolesForPrincipalUseCaseImpl(
     grantsRepo,
     registryStoreRepo,
@@ -171,6 +174,7 @@ export function createDependencies(config: AppConfig): Dependencies {
     routes: [
       new AdminUsersRoute(listUsers, banUser),
       new AdminRegistryRoute(readRegistryStatus),
+      new AdminGrantsRoute(listGrants),
       new DevicesRoute(listDevices, revokeDevice),
     ],
   });
