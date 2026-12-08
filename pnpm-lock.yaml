@@ -249,6 +249,9 @@ importers:
       jiti:
         specifier: 2.7.0
         version: 2.7.0
+      jose:
+        specifier: 6.2.19
+        version: 6.2.19
       prettier:
         specifier: 3.10.1
         version: 3.10.1

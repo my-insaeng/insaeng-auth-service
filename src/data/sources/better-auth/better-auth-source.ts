@@ -1,9 +1,17 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
+import { oauthProvider } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
 import { admin, jwt, type UserWithRole } from "better-auth/plugins";
 import type pg from "pg";
 
 const secondsPerDay = 60 * 60 * 24;
 const userPageSize = 100;
+const accessTokenSeconds = 5 * 60;
+
+const defaultSystemUserId = "insaeng-system";
+const registryClientReference = "insaeng-registry";
+const requestedClientId = new AsyncLocalStorage<string>();
 
 export interface BetterAuthSourceOptions {
   pool: pg.Pool;
@@ -12,10 +20,14 @@ export interface BetterAuthSourceOptions {
   googleClientId: string;
   googleClientSecret: string;
   cookieDomain: string;
-  validateSchema?: boolean;
+  systemUserId?: string;
 }
 
 function createBetterAuth(config: BetterAuthSourceOptions) {
+  const systemUserId = config.systemUserId ?? defaultSystemUserId;
+  const isSystemUser = ({ user }: { user?: { id: string } }) =>
+    user?.id === systemUserId;
+
   return betterAuth({
     baseURL: config.baseUrl,
     secret: config.secret,
@@ -39,7 +51,6 @@ function createBetterAuth(config: BetterAuthSourceOptions) {
         secure: true,
         sameSite: "lax",
       },
-      database: { validateSchema: config.validateSchema ?? true },
     },
     plugins: [
       admin(),
@@ -50,6 +61,23 @@ function createBetterAuth(config: BetterAuthSourceOptions) {
           gracePeriod: 30 * secondsPerDay,
         },
         jwt: { issuer: config.baseUrl },
+      }),
+      oauthProvider({
+        loginPage: "/login",
+        consentPage: "/consent",
+        scopes: ["openid", "profile", "email", "offline_access", "service"],
+        grantTypes: [
+          "authorization_code",
+          "refresh_token",
+          "client_credentials",
+        ],
+        accessTokenExpiresIn: accessTokenSeconds,
+        m2mAccessTokenExpiresIn: accessTokenSeconds,
+        enforcePerClientResources: true,
+        clientPrivileges: isSystemUser,
+        resourcePrivileges: isSystemUser,
+        clientReference: () => registryClientReference,
+        generateClientId: () => requestedClientId.getStore() ?? randomUUID(),
       }),
     ],
   });
@@ -80,6 +108,9 @@ export interface BetterAuthSource {
 }
 
 export class PostgresBetterAuthSource implements BetterAuthSource {
+  static readonly defaultSystemUserId = defaultSystemUserId;
+  static readonly requestedClientId = requestedClientId;
+
   readonly auth: BetterAuth;
 
   constructor(options: BetterAuthSourceOptions) {
