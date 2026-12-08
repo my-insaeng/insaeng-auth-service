@@ -4,14 +4,12 @@ import {
   DecideAuthzUseCaseImpl,
   type DecideAuthzInput,
 } from "../../../../src/domain/authz-decisions/use-cases/decide-authz-use-case.js";
-import { RolesForPrincipalUseCaseImpl } from "../../../../src/domain/grants/use-cases/roles-for-principal-use-case.js";
 import type { App } from "../../../../src/domain/registry/registry-entity.js";
 import type { Session } from "../../../../src/domain/sessions/session-entity.js";
 import { FakeBearerVerifyRepo } from "../../../support/authz-decisions/fake-repo.js";
-import {
-  aUserGrant,
-  FakeGrantsRepo,
-} from "../../../support/grants/fake-repo.js";
+import { FakePrincipalRolesRepo } from "../../../support/grants/fake-principal-roles-repo.js";
+import { aUserGrant } from "../../../support/grants/fake-repo.js";
+import type { Grant } from "../../../../src/domain/grants/grant-entity.js";
 import {
   anApp,
   FakeRegistryStoreRepo,
@@ -33,8 +31,8 @@ const todoOwner = aUserGrant({
 function buildDecideAuthz({
   apps = [notes],
   session = aSession(),
-  grants = new FakeGrantsRepo(aUserGrant()),
-}: { apps?: App[]; session?: Session; grants?: FakeGrantsRepo } = {}) {
+  grants = [aUserGrant()],
+}: { apps?: App[]; session?: Session; grants?: Grant[] } = {}) {
   const registry = new FakeRegistryStoreRepo({ apps });
   const bearers = new FakeBearerVerifyRepo().accept(
     "token-for-notes",
@@ -45,7 +43,7 @@ function buildDecideAuthz({
     registry,
     bearers,
     new FakeSessionsRepo({ [cookieHeader]: session }),
-    new RolesForPrincipalUseCaseImpl(grants, registry),
+    new FakePrincipalRolesRepo({ users: [session.user], apps, grants }),
     () => now,
   );
   const decide = (input: Partial<DecideAuthzInput>) =>
@@ -65,7 +63,7 @@ function denial(reason: AuthzDenialReason) {
 describe("DecideAuthzUseCaseImpl", () => {
   it("allows a live session with its roles on the app", async () => {
     const { decide } = buildDecideAuthz({
-      grants: new FakeGrantsRepo(aUserGrant({ role: "reader" }), todoOwner),
+      grants: [aUserGrant({ role: "reader" }), todoOwner],
     });
 
     await expect(decide({ cookieHeader })).resolves.toEqual({
@@ -171,7 +169,7 @@ describe("DecideAuthzUseCaseImpl", () => {
   it("denies a session with no role on the app, even an admin's", async () => {
     const { decide } = buildDecideAuthz({
       session: aSession({ role: "admin" }),
-      grants: new FakeGrantsRepo(todoOwner),
+      grants: [todoOwner],
     });
 
     await expect(decide({ cookieHeader })).resolves.toEqual(denial("no_role"));
