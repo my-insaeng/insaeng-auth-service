@@ -12,3 +12,19 @@ export interface User {
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
+
+export class NotFound extends Error {
+  override readonly name = "NotFound";
+
+  constructor(readonly userId: string) {
+    super(`User ${userId} not found`);
+  }
+}
+
+export class CannotBanSelf extends Error {
+  override readonly name = "CannotBanSelf";
+
+  constructor(readonly userId: string) {
+    super(`User ${userId} cannot ban themselves`);
+  }
+}
