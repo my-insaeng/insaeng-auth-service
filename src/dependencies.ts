@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { createAuth } from "@insaeng/auth";
+import { createAuthData, createAuthDomain } from "@insaeng/auth";
 import pg from "pg";
 import pino from "pino";
 import type { Logger } from "pino";
@@ -36,12 +36,6 @@ export interface Dependencies {
 export function createDependencies(config: AppConfig): Dependencies {
   // External
   const logger = pino({ level: config.logLevel });
-  const auth = createAuth({
-    jwksUrl: config.authJwksUrl,
-    issuer: config.authIssuer,
-    audience: config.authAudience,
-    authzDir,
-  });
   const pool = new pg.Pool({ connectionString: config.databaseUrl });
   pool.on("error", (err) => {
     logger.warn({ err }, "idle database client failed");
@@ -60,8 +54,15 @@ export function createDependencies(config: AppConfig): Dependencies {
   const signInRepo = new BetterAuthSignInRepo(betterAuth);
   const usersRepo = new BetterAuthUsersRepo(betterAuth);
   const sessionsRepo = new BetterAuthSessionsRepo(betterAuth);
+  const { authRepo } = createAuthData({
+    jwksUrl: config.authJwksUrl,
+    issuer: config.authIssuer,
+    audience: config.authAudience,
+    authzDir,
+  });
 
   // Domain
+  const { verifyAccessToken } = createAuthDomain({ authRepo });
   const startSignIn = new StartSignInUseCaseImpl(signInRepo, {
     parentDomain: config.cookieDomain,
     fallback: config.baseUrl,
@@ -74,7 +75,7 @@ export function createDependencies(config: AppConfig): Dependencies {
   // App
   const server: HttpServer = new HonoHttpServer({
     logger,
-    authentication: new BearerAuthenticationMiddleware(auth.verifyAccessToken),
+    authentication: new BearerAuthenticationMiddleware(verifyAccessToken),
     publicRoutes: [
       new HealthRoute(() => db.ping()),
       new SignInRoute(startSignIn, completeSignIn, signOut),

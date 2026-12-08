@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { createAuth } from "@insaeng/auth";
+import { createAuthData, createAuthDomain } from "@insaeng/auth";
 import { Unauthenticated } from "@insaeng/auth/domain";
 import { createLocalJWKSet, decodeJwt, decodeProtectedHeader } from "jose";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -26,12 +26,14 @@ const aliceClaims: AccessTokenClaims = {
 };
 
 async function verifyAtNotes(token: string) {
-  const { verifyAccessToken } = createAuth({
-    keys: createLocalJWKSet(await source.getJwks()),
-    issuer: flowBaseUrl,
-    audience: notesAudience,
-    authzDir,
-  });
+  const { verifyAccessToken } = createAuthDomain(
+    createAuthData({
+      keys: createLocalJWKSet(await source.getJwks()),
+      issuer: flowBaseUrl,
+      audience: notesAudience,
+      authzDir,
+    }),
+  );
   return verifyAccessToken.execute(token);
 }
 
