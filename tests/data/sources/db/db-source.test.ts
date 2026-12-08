@@ -1,30 +1,16 @@
 import pg from "pg";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { PostgresDbSource } from "../../../../src/data/sources/db/db-source.js";
 import { freshDatabase } from "../../../support/fresh-database.js";
 
 const databaseUrl = await freshDatabase();
-const silentLogger = { warn: () => undefined };
 
-const db = new PostgresDbSource({ databaseUrl, logger: silentLogger });
-afterAll(() => db.close());
+const pool = new pg.Pool({ connectionString: databaseUrl });
+afterAll(() => pool.end());
+const db = new PostgresDbSource({ pool });
 
 const widgetRow = z.object({ id: z.number().int(), name: z.string() });
-
-async function terminateOtherConnections(url: string): Promise<void> {
-  const client = new pg.Client({ connectionString: url });
-  await client.connect();
-  try {
-    await client.query(
-      `SELECT pg_terminate_backend(pid)
-       FROM pg_stat_activity
-       WHERE datname = current_database() AND pid <> pg_backend_pid()`,
-    );
-  } finally {
-    await client.end();
-  }
-}
 
 describe("PostgresDbSource", () => {
   it("returns rows parsed by the row schema", async () => {
@@ -51,26 +37,12 @@ describe("PostgresDbSource", () => {
     await expect(db.ping()).resolves.toBe(true);
   });
 
-  it("pings false once closed", async () => {
-    const closed = new PostgresDbSource({ databaseUrl, logger: silentLogger });
-    await closed.close();
+  it("pings false once its pool has ended", async () => {
+    const endedPool = new pg.Pool({ connectionString: databaseUrl });
+    await endedPool.end();
 
-    await expect(closed.ping()).resolves.toBe(false);
-  });
-
-  it("logs a warning when an idle client fails", async () => {
-    const warn = vi.fn();
-    const watched = new PostgresDbSource({ databaseUrl, logger: { warn } });
-    await watched.ping();
-
-    await terminateOtherConnections(databaseUrl);
-
-    await vi.waitFor(() => {
-      expect(warn).toHaveBeenCalledWith(
-        { err: expect.any(Error) as unknown },
-        "idle database client failed",
-      );
-    });
-    await watched.close();
+    await expect(
+      new PostgresDbSource({ pool: endedPool }).ping(),
+    ).resolves.toBe(false);
   });
 });
