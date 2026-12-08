@@ -67,7 +67,7 @@ export function createDependencies(config: AppConfig): Dependencies {
     cookieDomain: config.cookieDomain,
   });
   const signInRepo = new BetterAuthSignInRepo(betterAuth);
-  const usersRepo = new BetterAuthUsersRepo(betterAuth, db);
+  const usersRepo = new BetterAuthUsersRepo(betterAuth);
   const sessionsRepo = new BetterAuthSessionsRepo(betterAuth);
   const tokensRepo = new BetterAuthTokensRepo(betterAuth);
   const devicesRepo = new BetterAuthDevicesRepo(betterAuth);

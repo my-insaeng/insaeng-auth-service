@@ -1,4 +1,4 @@
-import type { User, UserCreated, UserRole } from "./user-entity.js";
+import type { User, UserRole } from "./user-entity.js";
 
 export interface UsersRepo {
   findByEmail(email: string): Promise<User | undefined>;
@@ -6,6 +6,5 @@ export interface UsersRepo {
   list(): Promise<User[]>;
   setRole(id: string, role: UserRole): Promise<void>;
   setBanned(id: string, banned: boolean): Promise<void>;
-  listUnprocessedCreated(): Promise<UserCreated[]>;
-  markCreatedProcessed(eventId: string): Promise<void>;
+  created(signal: AbortSignal): AsyncIterable<User>;
 }

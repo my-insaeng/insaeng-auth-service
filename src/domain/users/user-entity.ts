@@ -9,12 +9,6 @@ export interface User {
   readonly banned: boolean;
 }
 
-export interface UserCreated {
-  readonly id: string;
-  readonly userId: string;
-  readonly email: string;
-}
-
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }

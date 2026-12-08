@@ -1,24 +1,10 @@
-import { z } from "zod";
-import type {
-  User,
-  UserCreated,
-  UserRole,
-} from "../../domain/users/user-entity.js";
+import type { User, UserRole } from "../../domain/users/user-entity.js";
 import type { UsersRepo } from "../../domain/users/users-repo.js";
 import type {
   BetterAuthSource,
   BetterAuthUser,
   BetterAuthUserChanges,
 } from "../sources/better-auth/better-auth-source.js";
-import type { DbSource } from "../sources/db/db-source.js";
-
-const userCreatedRow = z.object({
-  id: z.string(),
-  user_id: z.string(),
-  email: z.string(),
-});
-
-const noRows = z.never();
 
 function toUserRole(role: string | undefined): UserRole {
   return role === "admin" ? "admin" : "user";
@@ -36,10 +22,7 @@ function toUser(user: BetterAuthUser): User {
 }
 
 export class BetterAuthUsersRepo implements UsersRepo {
-  constructor(
-    private readonly source: BetterAuthSource,
-    private readonly db: DbSource,
-  ) {}
+  constructor(private readonly source: BetterAuthSource) {}
 
   async findByEmail(email: string): Promise<User | undefined> {
     const user = await this.source.findUserByEmail(email);
@@ -72,30 +55,10 @@ export class BetterAuthUsersRepo implements UsersRepo {
     await this.source.deleteUserSessions(id);
   }
 
-  async listUnprocessedCreated(): Promise<UserCreated[]> {
-    const rows = await this.db.query(
-      `SELECT id::text, user_id, email
-       FROM user_created
-       WHERE processed_at IS NULL
-       ORDER BY id`,
-      [],
-      userCreatedRow,
-    );
-    return rows.map((row) => ({
-      id: row.id,
-      userId: row.user_id,
-      email: row.email,
-    }));
-  }
-
-  async markCreatedProcessed(eventId: string): Promise<void> {
-    await this.db.query(
-      `UPDATE user_created
-       SET processed_at = CURRENT_TIMESTAMP
-       WHERE id = $1 AND processed_at IS NULL`,
-      [eventId],
-      noRows,
-    );
+  async *created(signal: AbortSignal): AsyncIterable<User> {
+    for await (const user of this.source.createdUsers(signal)) {
+      yield toUser(user);
+    }
   }
 
   private async update(
