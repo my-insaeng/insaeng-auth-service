@@ -1,7 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { validatePublicClientJwks } from "@better-auth/oauth-provider/internal";
 import type { AuthContext, BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthEndpoint } from "better-auth/api";
 import { makeSignature } from "better-auth/crypto";
+import { signJWT } from "better-auth/plugins/jwt";
 import { z } from "zod";
 
 const systemRole = "insaeng-system";
@@ -11,6 +13,17 @@ const clientJwksSchema = z.object({
 });
 
 export type ClientJwks = z.infer<typeof clientJwksSchema>;
+
+const accessTokenClaimsSchema = z.object({
+  sub: z.string().min(1),
+  aud: z.string().min(1),
+  roles: z.array(z.string()),
+  email: z.string().optional(),
+  name: z.string().optional(),
+  client_id: z.string().optional(),
+});
+
+export type SignedAccessTokenClaims = z.infer<typeof accessTokenClaimsSchema>;
 
 export interface InsaengPluginOptions {
   systemUserId: string;
@@ -65,6 +78,35 @@ export class InsaengPluginSource implements BetterAuthPlugin {
           throw new APIError("NOT_FOUND", { error: "invalid_client" });
         }
         return ctx.json({ clientId: ctx.body.clientId });
+      },
+    ),
+    insaengSignAccessToken: createAuthEndpoint(
+      "/insaeng/sign-access-token",
+      {
+        method: "POST",
+        body: z.object({
+          claims: accessTokenClaimsSchema,
+          lifetimeSeconds: z.number().int().positive(),
+        }),
+        metadata: { SERVER_ONLY: true },
+      },
+      async (ctx) => {
+        const jwtPlugin = ctx.context.getPlugin("jwt");
+        if (jwtPlugin === null) {
+          throw new Error("the insaeng plugin signs with the jwt plugin");
+        }
+        const issuedAt = Math.floor(Date.now() / 1000);
+        const token = await signJWT(ctx, {
+          options: jwtPlugin.options,
+          header: { typ: "at+jwt" },
+          payload: {
+            ...ctx.body.claims,
+            iat: issuedAt,
+            exp: issuedAt + ctx.body.lifetimeSeconds,
+            jti: randomUUID(),
+          },
+        });
+        return ctx.json({ token });
       },
     ),
   };
