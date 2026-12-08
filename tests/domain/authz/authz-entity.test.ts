@@ -1,5 +1,9 @@
 import { fileURLToPath } from "node:url";
-import { createAuth, type AuthResource } from "@insaeng/auth";
+import {
+  createAuthData,
+  createAuthDomain,
+  type AuthResource,
+} from "@insaeng/auth";
 import { Forbidden, type Principal } from "@insaeng/auth/domain";
 import { TestIssuerSource } from "@insaeng/auth/testing";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -24,16 +28,18 @@ function deviceOwnedBy(ownerId: string): AuthResource {
   return { type: "Device", owner: { type: "User", id: ownerId } };
 }
 
-let assertCan: ReturnType<typeof createAuth>["assertCan"];
+let assertCan: ReturnType<typeof createAuthDomain>["assertCan"];
 
 beforeAll(async () => {
   const issuer = await TestIssuerSource.create();
-  ({ assertCan } = createAuth({
-    keys: issuer.keys,
-    issuer: issuer.issuer,
-    audience: issuer.audience,
-    authzDir,
-  }));
+  ({ assertCan } = createAuthDomain(
+    createAuthData({
+      keys: issuer.keys,
+      issuer: issuer.issuer,
+      audience: issuer.audience,
+      authzDir,
+    }),
+  ));
 });
 
 function check(principal: Principal, action: Action, resource: AuthResource) {
