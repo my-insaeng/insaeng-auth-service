@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import type { DeclaredRegistryRepo } from "../../domain/registry/declared-registry-repo.js";
 import type {
@@ -92,10 +93,25 @@ const clientResourceSchema = z
     grants: spec.grants,
   }));
 
+const previousStatusSchema = z.object({
+  conditions: z.array(
+    z.object({
+      type: z.string(),
+      status: z.string(),
+      lastTransitionTime: z.string(),
+    }),
+  ),
+});
+
+type StatusPatch = (
+  ref: KubernetesResourceRef,
+  status: KubernetesStatus,
+) => Promise<void>;
+
 interface ListedResource {
   readonly ref: KubernetesResourceRef;
   readonly generation: number;
-  readonly status: KubernetesStatus | undefined;
+  status: KubernetesStatus | undefined;
 }
 
 type ListedResources = Map<string, ListedResource[]>;
@@ -108,64 +124,146 @@ function toListedResource({
   return { ref: { namespace, name }, generation, status };
 }
 
-function readDeclared<T>(
-  resources: KubernetesResource[],
-  schema: z.ZodType<T>,
-): { declared: T[]; listed: ListedResources } {
-  const declared: T[] = [];
-  const listed: ListedResources = new Map();
-  for (const resource of resources) {
-    const parsed = schema.safeParse(resource);
-    if (!parsed.success) {
-      continue;
-    }
-    declared.push(parsed.data);
-    const { name } = resource.metadata;
-    listed.set(name, [...(listed.get(name) ?? []), toListedResource(resource)]);
-  }
-  return { declared, listed };
+function previousReadyCondition(status: KubernetesStatus | undefined) {
+  const parsed = previousStatusSchema.safeParse(status);
+  return parsed.success
+    ? parsed.data.conditions.find((condition) => condition.type === "Ready")
+    : undefined;
 }
 
 export class KubernetesDeclaredRegistryRepo implements DeclaredRegistryRepo {
   private listedApps: ListedResources = new Map();
   private listedClients: ListedResources = new Map();
 
-  constructor(private readonly source: KubernetesSource) {}
+  constructor(
+    private readonly source: KubernetesSource,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
 
   async listApps(): Promise<DeclaredApp[]> {
-    const { declared, listed } = readDeclared(
+    const { declared, listed } = await this.read(
       await this.source.listApps(),
       appResourceSchema,
+      this.patchAppStatus,
     );
     this.listedApps = listed;
     return declared;
   }
 
   async listClients(): Promise<DeclaredClient[]> {
-    const { declared, listed } = readDeclared(
+    const { declared, listed } = await this.read(
       await this.source.listClients(),
       clientResourceSchema,
+      this.patchClientStatus,
     );
     this.listedClients = listed;
     return declared;
   }
 
   writeAppStatus(name: string, status: SyncStatus): Promise<void> {
-    return this.writeStatus(this.listedApps.get(name) ?? [], status);
+    return this.writeStatuses(
+      this.listedApps.get(name) ?? [],
+      status,
+      this.patchAppStatus,
+    );
   }
 
   writeClientStatus(name: string, status: SyncStatus): Promise<void> {
-    return this.writeStatus(this.listedClients.get(name) ?? [], status);
+    return this.writeStatuses(
+      this.listedClients.get(name) ?? [],
+      status,
+      this.patchClientStatus,
+    );
   }
 
-  private writeStatus(
+  private readonly patchAppStatus: StatusPatch = (ref, status) =>
+    this.source.patchAppStatus(ref, status);
+
+  private readonly patchClientStatus: StatusPatch = (ref, status) =>
+    this.source.patchClientStatus(ref, status);
+
+  private async read<T>(
+    resources: KubernetesResource[],
+    schema: z.ZodType<T>,
+    patch: StatusPatch,
+  ): Promise<{ declared: T[]; listed: ListedResources }> {
+    const declared: T[] = [];
+    const listed: ListedResources = new Map();
+    for (const resource of resources) {
+      const parsed = schema.safeParse(resource);
+      if (!parsed.success) {
+        await this.writeStatus(
+          toListedResource(resource),
+          {
+            outcome: "conflict",
+            reason: "InvalidSpec",
+            message: z.prettifyError(parsed.error),
+            inertGrants: 0,
+          },
+          patch,
+        );
+        continue;
+      }
+      declared.push(parsed.data);
+      const { name } = resource.metadata;
+      listed.set(name, [
+        ...(listed.get(name) ?? []),
+        toListedResource(resource),
+      ]);
+    }
+    return { declared, listed };
+  }
+
+  private async writeStatuses(
     resources: ListedResource[],
     status: SyncStatus,
+    patch: StatusPatch,
   ): Promise<void> {
-    return Promise.reject(
-      new Error(
-        `Writing ${status.outcome} status to ${String(resources.length)} resources is not implemented`,
-      ),
-    );
+    for (const resource of resources) {
+      await this.writeStatus(resource, status, patch);
+    }
+  }
+
+  private async writeStatus(
+    resource: ListedResource,
+    status: SyncStatus,
+    patch: StatusPatch,
+  ): Promise<void> {
+    const body = this.statusBody(resource, status);
+    if (isDeepStrictEqual(body, resource.status)) {
+      return;
+    }
+    await patch(resource.ref, body);
+    resource.status = body;
+  }
+
+  private statusBody(
+    { generation, status: previous }: ListedResource,
+    status: SyncStatus,
+  ): KubernetesStatus {
+    const ready = status.outcome === "ready" ? "True" : "False";
+    const previousReady = previousReadyCondition(previous);
+    const lastTransitionTime =
+      previousReady?.status === ready
+        ? previousReady.lastTransitionTime
+        : this.now().toISOString();
+    const { reason, message } =
+      status.outcome === "ready"
+        ? { reason: "Synced", message: "Synced to the registry" }
+        : status;
+    return {
+      observedGeneration: generation,
+      inertGrants: status.inertGrants,
+      conditions: [
+        {
+          type: "Ready",
+          status: ready,
+          reason,
+          message,
+          lastTransitionTime,
+          observedGeneration: generation,
+        },
+      ],
+    };
   }
 }
