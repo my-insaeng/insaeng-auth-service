@@ -331,7 +331,7 @@ describe("AuthEndpointsRoute", () => {
       callbackURL: "https://notes.apps.example.test/",
       errorCallbackURL: "https://notes.apps.example.test/",
     });
-    const state = new URL(started.url).searchParams.get("state") ?? "";
+    const state = new URL(started?.url ?? "").searchParams.get("state") ?? "";
 
     const response = await getWith(
       `/api/auth/callback/google?state=${state}&code=code-1`,

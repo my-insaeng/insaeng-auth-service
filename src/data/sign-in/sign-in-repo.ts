@@ -1,6 +1,7 @@
-import type {
-  SignInRedirect,
-  SignInStart,
+import {
+  InvalidAuthorizationQuery,
+  type SignInRedirect,
+  type SignInStart,
 } from "../../domain/sign-in/sign-in-entity.js";
 import type { SignInRepo } from "../../domain/sign-in/sign-in-repo.js";
 import type { BetterAuthSource } from "../sources/better-auth/better-auth-source.js";
@@ -14,12 +15,15 @@ export class BetterAuthSignInRepo implements SignInRepo {
     errorCallbackUrl,
     oauthQuery,
   }: SignInStart): Promise<SignInRedirect> {
-    const { url, setCookies } = await this.source.signInSocial({
+    const started = await this.source.signInSocial({
       provider,
       callbackURL: callbackUrl,
       errorCallbackURL: errorCallbackUrl,
       oauth_query: oauthQuery,
     });
-    return { location: url, setCookies };
+    if (started === null) {
+      throw new InvalidAuthorizationQuery();
+    }
+    return { location: started.url, setCookies: started.setCookies };
   }
 }

@@ -14,6 +14,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PostgresBetterAuthSource } from "../../../../src/data/sources/better-auth/better-auth-source.js";
 import { NodePgMigrationSource } from "../../../../src/data/sources/db/migration-source.js";
+import { pkceAuthorization } from "../../../support/better-auth-flow.js";
 import { freshDatabase } from "../../../support/fresh-database.js";
 
 const migrationsDir = fileURLToPath(
@@ -219,6 +220,29 @@ async function createPerson(): Promise<string> {
   return id;
 }
 
+async function signedLoginQuery(): Promise<URLSearchParams> {
+  const { query } = pkceAuthorization({
+    clientId: cliClientId,
+    redirectUri: cliRedirectUri,
+    resource: notesResource,
+  });
+  const authorize = await source.handler(
+    new Request(`${baseUrl}/api/auth/oauth2/authorize?${query.toString()}`, {
+      redirect: "manual",
+    }),
+  );
+  return new URL(authorize.headers.get("location") ?? "", baseUrl).searchParams;
+}
+
+function googleSignIn(oauthQuery: URLSearchParams) {
+  return {
+    provider: "google" as const,
+    callbackURL: "https://notes.apps.example.test/",
+    errorCallbackURL: "https://notes.apps.example.test/",
+    oauth_query: oauthQuery.toString(),
+  };
+}
+
 let systemHeaders: Headers;
 let personId: string;
 
@@ -273,6 +297,34 @@ describe("PostgresBetterAuthSource", () => {
     expect(session?.user.id).toBe("session-reader");
     expect(setCookies).toEqual([]);
     expect(response.headers.get("set-auth-jwt")).toBeNull();
+  });
+
+  it("starts Google sign-in for a signed authorization query", async () => {
+    const started = await source.signInSocial(
+      googleSignIn(await signedLoginQuery()),
+    );
+
+    expect(new URL(started?.url ?? "").origin).toBe(
+      "https://accounts.google.com",
+    );
+  });
+
+  it("starts no sign-in for a tampered authorization query", async () => {
+    const query = await signedLoginQuery();
+    query.set("scope", "openid offline_access email");
+
+    await expect(source.signInSocial(googleSignIn(query))).resolves.toBeNull();
+  });
+
+  it("keeps throwing a sign-in error other than a bad signature", async () => {
+    const signIn = {
+      ...googleSignIn(await signedLoginQuery()),
+      provider: "github" as "google",
+    };
+
+    await expect(source.signInSocial(signIn)).rejects.toMatchObject({
+      status: "NOT_FOUND",
+    });
   });
 
   it("serves a JWKS from the migrated jwks table", async () => {

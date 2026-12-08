@@ -4,7 +4,7 @@ import type { MiddlewareHandler } from "hono";
 import { createMiddleware } from "hono/factory";
 import { decodeJwt, decodeProtectedHeader } from "jose";
 import { pino } from "pino";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { AuthEndpointsRoute } from "../../../../src/app/http/auth-endpoints/auth-endpoints-route.js";
 import {
   HonoHttpServer,
@@ -158,6 +158,48 @@ describe("LoginRoute with better-auth", () => {
         ),
       ],
     }).app;
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function signedLoginUrl(): Promise<URL> {
+    const authorize = await app.request(
+      `${flowBaseUrl}/api/auth/oauth2/authorize?${pkceAuthorization(cli).query.toString()}`,
+    );
+    return new URL(authorize.headers.get("location") ?? "", flowBaseUrl);
+  }
+
+  it("refuses a tampered signed authorization query with a problem", async () => {
+    const loginUrl = await signedLoginUrl();
+    loginUrl.searchParams.set("scope", "openid offline_access email");
+
+    const response = await app.request(loginUrl.toString());
+
+    expect(response.status).toBe(400);
+    expect(response.headers.get("location")).toBeNull();
+    expect(response.headers.get("content-type")).toBe(
+      "application/problem+json",
+    );
+    await expect(response.json()).resolves.toMatchObject({
+      status: 400,
+      detail: "The OAuth authorization request is invalid or has expired",
+    });
+  });
+
+  it("refuses an expired signed authorization query with a problem", async () => {
+    const loginUrl = await signedLoginUrl();
+    const exp = Number(loginUrl.searchParams.get("exp"));
+    vi.useFakeTimers({ toFake: ["Date"], now: (exp + 1) * 1000 });
+
+    const response = await app.request(loginUrl.toString());
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+      status: 400,
+      detail: "The OAuth authorization request is invalid or has expired",
+    });
   });
 
   it("resumes the OAuth authorization after Google sign-in, so the client exchanges its code for an at+jwt", async () => {
