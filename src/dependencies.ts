@@ -8,6 +8,7 @@ import type { AppConfig } from "./app/app-config.js";
 import { AuthEndpointsRoute } from "./app/http/auth-endpoints/auth-endpoints-route.js";
 import { DevicesRoute } from "./app/http/devices/devices-route.js";
 import { HealthRoute } from "./app/http/health/health-route.js";
+import { AdminRegistryRoute } from "./app/http/admin/admin-registry-route.js";
 import { AdminUsersRoute } from "./app/http/admin/admin-users-route.js";
 import { HonoHttpServer } from "./app/http/http-server.js";
 import { StreamPromoteSignedUpAdminsJob } from "./app/jobs/promote-signed-up-admins-job.js";
@@ -22,6 +23,7 @@ import { BetterAuthEndpointsRepo } from "./data/auth-endpoints/auth-endpoints-re
 import { LocalBearerVerifyRepo } from "./data/authz-decisions/bearer-verify-repo.js";
 import { BetterAuthDevicesRepo } from "./data/devices/devices-repo.js";
 import { PostgresGrantsRepo } from "./data/grants/grants-repo.js";
+import { InMemoryRegistryStatusRepo } from "./data/registry/registry-status-repo.js";
 import { ProviderRegistryStoreRepo } from "./data/registry/registry-store-repo.js";
 import { BetterAuthSessionsRepo } from "./data/sessions/sessions-repo.js";
 import { BetterAuthSignInRepo } from "./data/sign-in/sign-in-repo.js";
@@ -35,7 +37,9 @@ import { DecideAuthzUseCaseImpl } from "./domain/authz-decisions/use-cases/decid
 import { VerifyRequestUseCaseImpl } from "./domain/authz-decisions/use-cases/verify-request-use-case.js";
 import { ListDevicesUseCaseImpl } from "./domain/devices/use-cases/list-devices-use-case.js";
 import { RevokeDeviceUseCaseImpl } from "./domain/devices/use-cases/revoke-device-use-case.js";
+import { ListInertGrantsUseCaseImpl } from "./domain/grants/use-cases/list-inert-grants-use-case.js";
 import { RolesForPrincipalUseCaseImpl } from "./domain/grants/use-cases/roles-for-principal-use-case.js";
+import { ReadRegistryStatusUseCaseImpl } from "./domain/registry/use-cases/read-registry-status-use-case.js";
 import { ResolveSessionCallerUseCaseImpl } from "./domain/sessions/use-cases/resolve-session-caller-use-case.js";
 import { StartSignInUseCaseImpl } from "./domain/sign-in/use-cases/start-sign-in-use-case.js";
 import { BuildClaimsUseCaseImpl } from "./domain/tokens/use-cases/build-claims-use-case.js";
@@ -80,6 +84,7 @@ export function createDependencies(config: AppConfig): Dependencies {
   const authEndpointsRepo = new BetterAuthEndpointsRepo(betterAuth);
   const grantsRepo = new PostgresGrantsRepo(db);
   const registryStoreRepo = new ProviderRegistryStoreRepo(betterAuth, db);
+  const registryStatusRepo = new InMemoryRegistryStatusRepo();
   const bearerVerifyRepo = new LocalBearerVerifyRepo({
     source: betterAuth,
     issuer: config.baseUrl,
@@ -128,6 +133,16 @@ export function createDependencies(config: AppConfig): Dependencies {
     rolesForPrincipal,
   );
   const buildClaims = new BuildClaimsUseCaseImpl(rolesForPrincipal, usersRepo);
+  const listInertGrants = new ListInertGrantsUseCaseImpl(
+    grantsRepo,
+    registryStoreRepo,
+  );
+  const readRegistryStatus = new ReadRegistryStatusUseCaseImpl(
+    registryStoreRepo,
+    registryStatusRepo,
+    listInertGrants,
+    assertCan,
+  );
   const verifyRequest = new VerifyRequestUseCaseImpl(
     decideAuthz,
     buildClaims,
@@ -155,6 +170,7 @@ export function createDependencies(config: AppConfig): Dependencies {
     ],
     routes: [
       new AdminUsersRoute(listUsers, banUser),
+      new AdminRegistryRoute(readRegistryStatus),
       new DevicesRoute(listDevices, revokeDevice),
     ],
   });
