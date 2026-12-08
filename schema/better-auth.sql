@@ -180,6 +180,21 @@ CREATE TABLE "oauthClientAssertion" (
     "expiresAt" timestamptz NOT NULL
 );
 
+CREATE TABLE "deviceCode" (
+    "id" text NOT NULL PRIMARY KEY,
+    "deviceCode" text NOT NULL,
+    "userCode" text NOT NULL,
+    "userId" text,
+    "expiresAt" timestamptz NOT NULL,
+    "status" text NOT NULL,
+    "lastPolledAt" timestamptz,
+    "pollingInterval" integer,
+    "clientId" text,
+    "scope" text,
+    "resources" jsonb,
+    "oauthClientId" text
+);
+
 CREATE INDEX "session_userId_idx" ON "session" ("userId");
 
 CREATE INDEX "account_userId_idx" ON "account" ("userId");
@@ -215,3 +230,7 @@ CREATE INDEX "oauthConsent_clientId_idx" ON "oauthConsent" ("clientId");
 CREATE INDEX "oauthConsent_userId_idx" ON "oauthConsent" ("userId");
 
 CREATE UNIQUE INDEX "oauthClientResource_clientId_resourceId_uidx" ON "oauthClientResource" ("clientId", "resourceId");
+
+CREATE UNIQUE INDEX "deviceCode_deviceCode_uidx" ON "deviceCode" ("deviceCode");
+
+CREATE UNIQUE INDEX "deviceCode_userCode_uidx" ON "deviceCode" ("userCode");

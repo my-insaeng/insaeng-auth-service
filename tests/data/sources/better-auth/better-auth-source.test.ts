@@ -52,6 +52,7 @@ const tokenEndpoint = `${baseUrl}/api/auth/oauth2/token`;
 const notesResource = "https://notes.apps.example.test";
 const cliRedirectUri = "http://127.0.0.1:8765/callback";
 const cliClientId = "insaeng-cli";
+const deviceCodeGrant = "urn:ietf:params:oauth:grant-type:device_code";
 
 async function sessionHeaders(userId: string): Promise<Headers> {
   const session = await context.internalAdapter.createSession(userId);
@@ -89,6 +90,71 @@ function requestToken(form: Record<string, string>): Promise<Response> {
       body: new URLSearchParams(form),
     }),
   );
+}
+
+async function createDeviceClient(): Promise<string> {
+  const client = await source.auth.api.adminCreateOAuthClient({
+    headers: systemHeaders,
+    body: {
+      application_type: "native",
+      token_endpoint_auth_method: "none",
+      grant_types: [deviceCodeGrant, "refresh_token"],
+      scope: "openid offline_access",
+      skip_consent: true,
+      resources: [notesResource],
+    },
+  });
+  return client.client_id;
+}
+
+async function requestDeviceCode(
+  clientId: string,
+): Promise<Record<string, string>> {
+  const response = await source.handler(
+    new Request(`${baseUrl}/api/auth/device/code`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        origin: baseUrl,
+      },
+      body: new URLSearchParams({
+        client_id: clientId,
+        scope: "openid offline_access",
+        resource: notesResource,
+      }),
+    }),
+  );
+  return (await response.json()) as Record<string, string>;
+}
+
+async function approveDevice(userCode: string, userId: string) {
+  const headers = await sessionHeaders(userId);
+  await source.handler(
+    new Request(
+      `${baseUrl}/api/auth/device?${new URLSearchParams({ user_code: userCode }).toString()}`,
+      { headers },
+    ),
+  );
+  headers.set("content-type", "application/json");
+  return source.handler(
+    new Request(`${baseUrl}/api/auth/device/approve`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ userCode }),
+    }),
+  );
+}
+
+function pollDeviceToken(
+  clientId: string,
+  deviceCode: string,
+): Promise<Response> {
+  return requestToken({
+    grant_type: deviceCodeGrant,
+    device_code: deviceCode,
+    client_id: clientId,
+    resource: notesResource,
+  });
 }
 
 function pkcePair() {
@@ -340,6 +406,48 @@ describe("PostgresBetterAuthSource", () => {
       scope: "service",
     });
     expect((claims.exp ?? 0) - (claims.iat ?? 0)).toBe(300);
+  });
+
+  it("issues a resource-bound JWT and a refresh token for an approved device code", async () => {
+    const clientId = await createDeviceClient();
+    const deviceCode = await requestDeviceCode(clientId);
+
+    const approval = await approveDevice(deviceCode.user_code ?? "", personId);
+    const response = await pollDeviceToken(
+      clientId,
+      deviceCode.device_code ?? "",
+    );
+    const tokens = (await response.json()) as Record<string, string>;
+    const claims = decodeJwt(tokens.access_token ?? "");
+
+    expect(deviceCode.verification_uri).toBe(`${baseUrl}/device`);
+    expect(approval.status).toBe(200);
+    expect(response.status).toBe(200);
+    expect(tokens.refresh_token).toEqual(expect.any(String));
+    expect(decodeProtectedHeader(tokens.access_token ?? "")).toMatchObject({
+      typ: "at+jwt",
+      alg: "EdDSA",
+    });
+    expect(claims).toMatchObject({ sub: personId, client_id: clientId });
+    expect(claims.aud).toContain(notesResource);
+  });
+
+  it("tells a device polling faster than the interval to slow down", async () => {
+    const clientId = await createDeviceClient();
+    const deviceCode = await requestDeviceCode(clientId);
+
+    const first = await pollDeviceToken(clientId, deviceCode.device_code ?? "");
+    const second = await pollDeviceToken(
+      clientId,
+      deviceCode.device_code ?? "",
+    );
+
+    expect(deviceCode.interval).toBe(5);
+    await expect(first.json()).resolves.toMatchObject({
+      error: "authorization_pending",
+    });
+    expect(second.status).toBe(400);
+    await expect(second.json()).resolves.toMatchObject({ error: "slow_down" });
   });
 
   it("refuses requests while its tables are missing", async () => {
