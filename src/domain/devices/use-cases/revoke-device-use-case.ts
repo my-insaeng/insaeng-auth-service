@@ -1,10 +1,11 @@
 import type { AssertCanUseCase, Principal } from "@insaeng/auth/domain";
-import type { Action } from "../../authz/authz-entity.js";
 import {
   deviceResource,
-  NotFound,
+  entityUid,
+  type Action,
   type DeviceResource,
-} from "../device-entity.js";
+} from "../../authz/authz-entity.js";
+import { NotFound } from "../device-entity.js";
 import type { DevicesRepo } from "../devices-repo.js";
 
 export interface RevokeDeviceInput {
@@ -30,7 +31,10 @@ export class RevokeDeviceUseCaseImpl implements RevokeDeviceUseCase {
     await this.assertCan.execute({
       principal: caller,
       action: "devices:revoke",
-      resource: deviceResource(device.userId, device.id),
+      resource: deviceResource(
+        { owner: entityUid("User", device.userId) },
+        device.id,
+      ),
     });
     await this.repo.revoke(id);
   }

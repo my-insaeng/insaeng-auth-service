@@ -1,10 +1,11 @@
 import type { AssertCanUseCase, Principal } from "@insaeng/auth/domain";
-import type { Action } from "../../authz/authz-entity.js";
 import {
   deviceResource,
-  type Device,
+  entityUid,
+  type Action,
   type DeviceResource,
-} from "../device-entity.js";
+} from "../../authz/authz-entity.js";
+import type { Device } from "../device-entity.js";
 import type { DevicesRepo } from "../devices-repo.js";
 
 export interface ListDevicesInput {
@@ -25,7 +26,7 @@ export class ListDevicesUseCaseImpl implements ListDevicesUseCase {
     await this.assertCan.execute({
       principal: caller,
       action: "devices:read",
-      resource: deviceResource(caller.id),
+      resource: deviceResource({ owner: entityUid("User", caller.id) }),
     });
     return this.repo.listByUser(caller.id);
   }
