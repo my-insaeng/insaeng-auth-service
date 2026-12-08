@@ -10,6 +10,7 @@ import type pg from "pg";
 import {
   type ClientJwks,
   InsaengPluginSource,
+  type SignedAccessTokenClaims,
 } from "./insaeng-plugin-source.js";
 
 const secondsPerDay = 60 * 60 * 24;
@@ -181,6 +182,10 @@ export interface BetterAuthSource {
   revokeRefreshToken(id: string): Promise<void>;
   findOAuthClients(clientIds: string[]): Promise<BetterAuthOAuthClient[]>;
   replaceClientJwks(clientId: string, jwks: ClientJwks): Promise<void>;
+  signAccessToken(
+    claims: SignedAccessTokenClaims,
+    lifetimeSeconds: number,
+  ): Promise<string>;
 }
 
 type SystemSession = Awaited<
@@ -360,5 +365,15 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
 
   async replaceClientJwks(clientId: string, jwks: ClientJwks): Promise<void> {
     await this.auth.api.insaengReplaceClientJwks({ body: { clientId, jwks } });
+  }
+
+  async signAccessToken(
+    claims: SignedAccessTokenClaims,
+    lifetimeSeconds: number,
+  ): Promise<string> {
+    const { token } = await this.auth.api.insaengSignAccessToken({
+      body: { claims, lifetimeSeconds },
+    });
+    return token;
   }
 }
