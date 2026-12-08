@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import { PostgresBetterAuthSource } from "../../../src/data/sources/better-auth/better-auth-source.js";
+import { PostgresDbSource } from "../../../src/data/sources/db/db-source.js";
 import { NodePgMigrationSource } from "../../../src/data/sources/db/migration-source.js";
 import { BetterAuthUsersRepo } from "../../../src/data/users/users-repo.js";
 import { freshDatabase } from "../../support/fresh-database.js";
@@ -35,7 +36,7 @@ const source = new PostgresBetterAuthSource({
   cookieDomain: "apps.example.test",
 });
 const { internalAdapter } = await source.auth.$context;
-const repo = new BetterAuthUsersRepo(source);
+const repo = new BetterAuthUsersRepo(source, new PostgresDbSource({ pool }));
 
 async function createUser(email = `${randomUUID()}@example.com`) {
   return internalAdapter.createUser(
@@ -50,6 +51,26 @@ async function createUser(email = `${randomUUID()}@example.com`) {
 
 async function setRoleDirectly(id: string, role: string) {
   await pool.query(`UPDATE "user" SET role = $1 WHERE id = $2`, [role, id]);
+}
+
+async function unprocessedCreated(...userIds: string[]) {
+  const created = await repo.listUnprocessedCreated();
+  return created
+    .filter((event) => userIds.includes(event.userId))
+    .map(({ userId, email }) => ({ userId, email }));
+}
+
+async function createdEventId(userId: string): Promise<string> {
+  const created = await repo.listUnprocessedCreated();
+  return created.find((event) => event.userId === userId)?.id ?? "";
+}
+
+async function processedAt(eventId: string) {
+  const { rows } = await pool.query<{ processed_at: Date | null }>(
+    "SELECT processed_at FROM user_created WHERE id = $1",
+    [eventId],
+  );
+  return rows;
 }
 
 describe("BetterAuthUsersRepo", () => {
@@ -165,5 +186,38 @@ describe("BetterAuthUsersRepo", () => {
     await expect(repo.setBanned(id, true)).rejects.toThrow(
       `Unknown user id ${id}`,
     );
+  });
+
+  it("lists every created user as an unprocessed event, oldest first", async () => {
+    const alice = await createUser("alice.created@example.com");
+    const bob = await createUser("bob.created@example.com");
+
+    await expect(unprocessedCreated(alice.id, bob.id)).resolves.toEqual([
+      { userId: alice.id, email: "alice.created@example.com" },
+      { userId: bob.id, email: "bob.created@example.com" },
+    ]);
+  });
+
+  it("stops listing a created event once it is marked processed", async () => {
+    const alice = await createUser();
+    const bob = await createUser();
+
+    await repo.markCreatedProcessed(await createdEventId(alice.id));
+
+    await expect(unprocessedCreated(alice.id, bob.id)).resolves.toEqual([
+      { userId: bob.id, email: bob.email },
+    ]);
+  });
+
+  it("keeps the first processed time when an event is marked twice", async () => {
+    const alice = await createUser();
+    const eventId = await createdEventId(alice.id);
+
+    await repo.markCreatedProcessed(eventId);
+    const first = await processedAt(eventId);
+    await repo.markCreatedProcessed(eventId);
+
+    expect(first).toEqual([{ processed_at: expect.any(Date) as Date }]);
+    await expect(processedAt(eventId)).resolves.toEqual(first);
   });
 });

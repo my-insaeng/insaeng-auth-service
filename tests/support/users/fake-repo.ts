@@ -1,4 +1,8 @@
-import type { User, UserRole } from "../../../src/domain/users/user-entity.js";
+import type {
+  User,
+  UserCreated,
+  UserRole,
+} from "../../../src/domain/users/user-entity.js";
 import type { UsersRepo } from "../../../src/domain/users/users-repo.js";
 
 export function aUser(overrides: Partial<User> = {}): User {
@@ -16,6 +20,8 @@ export function aUser(overrides: Partial<User> = {}): User {
 export class FakeUsersRepo implements UsersRepo {
   readonly users = new Map<string, User>();
   readonly setRoleCalls: { id: string; role: UserRole }[] = [];
+  readonly created: UserCreated[] = [];
+  readonly processedEventIds = new Set<string>();
 
   constructor(...seed: User[]) {
     for (const user of seed) {
@@ -44,6 +50,17 @@ export class FakeUsersRepo implements UsersRepo {
 
   setBanned(id: string, banned: boolean): Promise<void> {
     return this.update(id, { banned });
+  }
+
+  listUnprocessedCreated(): Promise<UserCreated[]> {
+    return Promise.resolve(
+      this.created.filter((event) => !this.processedEventIds.has(event.id)),
+    );
+  }
+
+  markCreatedProcessed(eventId: string): Promise<void> {
+    this.processedEventIds.add(eventId);
+    return Promise.resolve();
   }
 
   private update(id: string, changes: Partial<User>): Promise<void> {

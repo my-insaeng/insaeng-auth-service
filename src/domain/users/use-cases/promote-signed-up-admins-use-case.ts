@@ -1,5 +1,5 @@
 import { normalizeEmail } from "../user-entity.js";
-import type { UserEventsRepo } from "../user-events-repo.js";
+import type { UsersRepo } from "../users-repo.js";
 import type { BootstrapAdminsUseCase } from "./bootstrap-admins-use-case.js";
 
 export interface PromoteSignedUpAdminsInput {
@@ -19,7 +19,7 @@ export interface PromoteSignedUpAdminsUseCase {
 
 export class PromoteSignedUpAdminsUseCaseImpl implements PromoteSignedUpAdminsUseCase {
   constructor(
-    private readonly events: UserEventsRepo,
+    private readonly repo: UsersRepo,
     private readonly bootstrapAdmins: BootstrapAdminsUseCase,
   ) {}
 
@@ -27,7 +27,7 @@ export class PromoteSignedUpAdminsUseCaseImpl implements PromoteSignedUpAdminsUs
     adminEmails,
   }: PromoteSignedUpAdminsInput): Promise<PromoteSignedUpAdminsOutput> {
     const listedEmails = new Set(adminEmails.map(normalizeEmail));
-    const created = await this.events.listUnprocessedCreated();
+    const created = await this.repo.listUnprocessedCreated();
     const promoted: string[] = [];
     for (const event of created) {
       const email = normalizeEmail(event.email);
@@ -35,7 +35,7 @@ export class PromoteSignedUpAdminsUseCaseImpl implements PromoteSignedUpAdminsUs
         const result = await this.bootstrapAdmins.execute({ emails: [email] });
         promoted.push(...result.promoted);
       }
-      await this.events.markProcessed(event.id);
+      await this.repo.markCreatedProcessed(event.id);
     }
     return { processed: created.length, promoted };
   }
