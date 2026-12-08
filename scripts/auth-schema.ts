@@ -5,6 +5,7 @@ import path from "node:path";
 import { argv, env } from "node:process";
 import { parseArgs, promisify } from "node:util";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
+import { format } from "sql-formatter";
 import { readIfPresent, repoRoot } from "./pgschema.js";
 
 const execFileAsync = promisify(execFile);
@@ -24,7 +25,13 @@ export function parseMode(args: string[]): AuthSchemaMode {
 }
 
 export function normaliseSchema(sql: string): string {
-  const lines = sql.split("\n").map((line) => line.trimEnd());
+  const formatted = format(sql, {
+    language: "postgresql",
+    keywordCase: "upper",
+    dataTypeCase: "lower",
+    tabWidth: 4,
+  });
+  const lines = formatted.split("\n").map((line) => line.trimEnd());
   return `${lines.join("\n").trim()}\n`;
 }
 

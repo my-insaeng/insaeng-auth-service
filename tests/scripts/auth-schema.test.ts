@@ -20,28 +20,40 @@ describe("parseMode", () => {
 });
 
 describe("normaliseSchema", () => {
-  it("strips trailing whitespace and ends with one newline", () => {
-    expect(
-      normaliseSchema('\ncreate table "a" ();  \n\ncreate table "b" ();'),
-    ).toBe('create table "a" ();\n\ncreate table "b" ();\n');
+  const cliOutput = [
+    'create table "a" ("id" text not null primary key, "bId" text not null references "b" ("id") on delete cascade);',
+    "",
+    'create index "a_bId_idx" on "a" ("bId");',
+  ].join("\n");
+
+  const formatted = [
+    'CREATE TABLE "a" (',
+    '    "id" text NOT NULL PRIMARY KEY,',
+    '    "bId" text NOT NULL REFERENCES "b" ("id") ON DELETE CASCADE',
+    ");",
+    "",
+    'CREATE INDEX "a_bId_idx" ON "a" ("bId");',
+    "",
+  ].join("\n");
+
+  it("puts one column per line with upper-case keywords and one final newline", () => {
+    expect(normaliseSchema(cliOutput)).toBe(formatted);
   });
 
   it("leaves normalised output unchanged", () => {
-    const schema = 'create table "a" ();\n';
-
-    expect(normaliseSchema(schema)).toBe(schema);
+    expect(normaliseSchema(formatted)).toBe(formatted);
   });
 });
 
 describe("isStale", () => {
-  const generated = 'create table "a" ();\n';
+  const generated = 'CREATE TABLE "a" ();\n';
 
   it("is fresh when the committed schema matches", () => {
     expect(isStale(generated, generated)).toBe(false);
   });
 
   it("is stale when the committed schema differs", () => {
-    expect(isStale('create table "b" ();\n', generated)).toBe(true);
+    expect(isStale('CREATE TABLE "b" ();\n', generated)).toBe(true);
   });
 
   it("is stale when no schema is committed", () => {
