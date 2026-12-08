@@ -41,3 +41,29 @@ export class NotFound extends Error {
     super(`No auth endpoint for ${method} ${path}`);
   }
 }
+
+export type DiscoveryDocument =
+  "oauth-authorization-server" | "openid-configuration";
+
+export type DiscoveryMetadata = Readonly<Record<string, unknown>>;
+
+const ADVERTISED_LOCATION_KEY = /^(?:\w+_endpoint|jwks_uri)$/;
+
+function isServedLocation(location: unknown): boolean {
+  if (typeof location !== "string" || !URL.canParse(location)) {
+    return false;
+  }
+  const { pathname } = new URL(location);
+  return authEndpoints.some((endpoint) => endpoint.path === pathname);
+}
+
+export function servedDiscoveryMetadata(
+  metadata: DiscoveryMetadata,
+): DiscoveryMetadata {
+  return Object.fromEntries(
+    Object.entries(metadata).filter(
+      ([key, value]) =>
+        !ADVERTISED_LOCATION_KEY.test(key) || isServedLocation(value),
+    ),
+  );
+}

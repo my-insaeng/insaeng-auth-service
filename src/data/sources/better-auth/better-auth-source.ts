@@ -4,6 +4,8 @@ import { EventEmitter, on } from "node:events";
 import {
   oauthDeviceAuthorization,
   oauthProvider,
+  oauthProviderAuthServerMetadata,
+  oauthProviderOpenIdConfigMetadata,
 } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
@@ -191,6 +193,8 @@ export interface BetterAuthOAuthResourceChanges {
 
 export interface BetterAuthSource {
   handler(request: Request): Promise<Response>;
+  authServerMetadata(request: Request): Promise<Response>;
+  openIdConfiguration(request: Request): Promise<Response>;
   signInSocial(signIn: BetterAuthSocialSignIn): Promise<BetterAuthRedirect>;
   getSession(headers: Headers): Promise<BetterAuthSession | null>;
   getSessionWithCookies(
@@ -253,6 +257,14 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
 
   handler(request: Request): Promise<Response> {
     return this.auth.handler(request);
+  }
+
+  authServerMetadata(request: Request): Promise<Response> {
+    return oauthProviderAuthServerMetadata(this.auth)(request);
+  }
+
+  openIdConfiguration(request: Request): Promise<Response> {
+    return oauthProviderOpenIdConfigMetadata(this.auth)(request);
   }
 
   async signInSocial(

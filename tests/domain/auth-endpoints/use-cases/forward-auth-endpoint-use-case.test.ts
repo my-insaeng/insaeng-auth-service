@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { NotFound } from "../../../../src/domain/auth-endpoints/auth-endpoint-entity.js";
+import {
+  type DiscoveryMetadata,
+  NotFound,
+} from "../../../../src/domain/auth-endpoints/auth-endpoint-entity.js";
 import type { AuthEndpointsRepo } from "../../../../src/domain/auth-endpoints/auth-endpoints-repo.js";
 import { ForwardAuthEndpointUseCaseImpl } from "../../../../src/domain/auth-endpoints/use-cases/forward-auth-endpoint-use-case.js";
 
@@ -11,6 +14,10 @@ class RecordingAuthEndpointsRepo implements AuthEndpointsRepo {
   forward(request: Request): Promise<Response> {
     this.forwarded.push(request);
     return Promise.resolve(new Response("forwarded", { status: 201 }));
+  }
+
+  discoveryMetadata(): Promise<DiscoveryMetadata> {
+    return Promise.resolve({});
   }
 }
 
