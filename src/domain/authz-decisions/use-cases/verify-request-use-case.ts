@@ -3,11 +3,14 @@ import {
   safeRedirect,
 } from "../../redirects/redirect-entity.js";
 import {
-  acceptsHtml,
   isPresentHeader,
   type AuthzDenialReason,
-  type RequestVerdict,
 } from "../authz-decision-entity.js";
+import {
+  acceptsHtml,
+  type RequestRejectionReason,
+  type RequestVerdict,
+} from "../request-verdict-entity.js";
 import type { DecideAuthzUseCase } from "./decide-authz-use-case.js";
 
 export interface VerifyRequestInput {
@@ -83,6 +86,9 @@ function pass(authorization: string): RequestVerdict {
   return { verdict: "pass", authorization };
 }
 
-function reject(status: 401 | 403, reason: AuthzDenialReason): RequestVerdict {
+function reject(
+  status: 401 | 403,
+  reason: RequestRejectionReason,
+): RequestVerdict {
   return { verdict: "reject", status, reason };
 }

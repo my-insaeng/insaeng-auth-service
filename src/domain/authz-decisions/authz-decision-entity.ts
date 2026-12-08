@@ -19,15 +19,6 @@ export type AuthzDecision =
     }
   | { readonly outcome: "deny"; readonly reason: AuthzDenialReason };
 
-export type RequestVerdict =
-  | { readonly verdict: "pass"; readonly authorization: string }
-  | { readonly verdict: "redirect"; readonly location: string }
-  | {
-      readonly verdict: "reject";
-      readonly status: 401 | 403;
-      readonly reason: AuthzDenialReason;
-    };
-
 const BEARER_AUTHORIZATION = /^Bearer +(\S+) *$/i;
 
 export function bearerToken(authorizationHeader: string): string | undefined {
@@ -36,8 +27,4 @@ export function bearerToken(authorizationHeader: string): string | undefined {
 
 export function isPresentHeader(header: string | undefined): header is string {
   return header !== undefined && header.trim() !== "";
-}
-
-export function acceptsHtml(acceptHeader: string | undefined): boolean {
-  return acceptHeader?.toLowerCase().includes("text/html") ?? false;
 }
