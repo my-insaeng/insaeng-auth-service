@@ -109,6 +109,18 @@ describe("main", () => {
     await service.stop();
   });
 
+  it("answers get-session without a session cookie with null", async () => {
+    const service = await main(env);
+
+    const response = await fetch(
+      `http://localhost:${String(service.port)}/api/auth/get-session`,
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toBeNull();
+    await service.stop();
+  });
+
   it("returns a declined Google sign-in to the app with its error and expires the state cookie", async () => {
     const service = await main(env);
     const origin = `http://localhost:${String(service.port)}`;
