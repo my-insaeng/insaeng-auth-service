@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { PostgresAppRolesRepo } from "../../../src/data/registry/app-roles-repo.js";
 import { ProviderRegistryStoreRepo } from "../../../src/data/registry/registry-store-repo.js";
 import { PostgresDbSource } from "../../../src/data/sources/db/db-source.js";
 import {
@@ -12,7 +11,7 @@ const pool = await migratedPool();
 const source = await migratedBetterAuthSource(pool);
 const repo = new ProviderRegistryStoreRepo(
   source,
-  new PostgresAppRolesRepo(new PostgresDbSource({ pool })),
+  new PostgresDbSource({ pool }),
 );
 
 const reader = { name: "reader", description: "Reads notes" };
@@ -61,6 +60,35 @@ describe("ProviderRegistryStoreRepo apps", () => {
 
     await expect(repo.listApps()).resolves.toEqual([updated]);
     await expect(storedResourceId(app.identity)).resolves.toBe(resourceId);
+  });
+
+  it("replaces an app's roles, updating, adding and removing them", async () => {
+    await repo.upsertApp(anApp({ roles: [reader, writer] }));
+    const rereader = { name: "reader", description: "Reads every note" };
+    const admin = { name: "admin", description: "Manages notes" };
+
+    await repo.upsertApp(anApp({ roles: [rereader, admin] }));
+
+    await expect(repo.listApps()).resolves.toEqual([
+      anApp({ roles: [rereader, admin] }),
+    ]);
+  });
+
+  it("leaves other apps' roles alone when replacing one app's roles", async () => {
+    const photos = anApp({
+      identity: "https://photos.apps.jaewonyang.com",
+      name: "photos",
+      roles: [{ name: "viewer", description: "Views photos" }],
+    });
+    await repo.upsertApp(anApp());
+    await repo.upsertApp(photos);
+
+    await repo.upsertApp(anApp({ roles: [] }));
+
+    await expect(repo.listApps()).resolves.toEqual([
+      anApp({ roles: [] }),
+      photos,
+    ]);
   });
 
   it("lists an unchanged app identically after another upsert", async () => {
