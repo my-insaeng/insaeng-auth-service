@@ -6,6 +6,7 @@ import pino from "pino";
 import type { Logger } from "pino";
 import type { AppConfig } from "./app/app-config.js";
 import { HealthRoute } from "./app/http/health/health-route.js";
+import { AdminUsersRoute } from "./app/http/admin/admin-users-route.js";
 import { HonoHttpServer } from "./app/http/http-server.js";
 import type { HttpServer } from "./app/http/http-server.js";
 import { LoginRoute } from "./app/http/login/login-route.js";
@@ -26,8 +27,10 @@ import { SignOutUseCaseImpl } from "./domain/sign-in/use-cases/sign-out-use-case
 import { StartSignInUseCaseImpl } from "./domain/sign-in/use-cases/start-sign-in-use-case.js";
 import { GetJwksUseCaseImpl } from "./domain/tokens/use-cases/get-jwks-use-case.js";
 import { IssueAccessTokenUseCaseImpl } from "./domain/tokens/use-cases/issue-access-token-use-case.js";
+import { BanUserUseCaseImpl } from "./domain/users/use-cases/ban-user-use-case.js";
 import { BootstrapAdminsUseCaseImpl } from "./domain/users/use-cases/bootstrap-admins-use-case.js";
 import type { BootstrapAdminsUseCase } from "./domain/users/use-cases/bootstrap-admins-use-case.js";
+import { ListUsersUseCaseImpl } from "./domain/users/use-cases/list-users-use-case.js";
 
 const authzDir = fileURLToPath(new URL("../authz", import.meta.url));
 
@@ -68,7 +71,7 @@ export function createDependencies(config: AppConfig): Dependencies {
   });
 
   // Domain
-  createAuthDomain({ authRepo });
+  const { assertCan } = createAuthDomain({ authRepo });
   const resolveSessionCaller = new ResolveSessionCallerUseCaseImpl(
     sessionsRepo,
   );
@@ -85,6 +88,8 @@ export function createDependencies(config: AppConfig): Dependencies {
     sessionsRepo,
     tokensRepo,
   );
+  const listUsers = new ListUsersUseCaseImpl(usersRepo, assertCan);
+  const banUser = new BanUserUseCaseImpl(usersRepo, assertCan);
 
   // App
   const server: HttpServer = new HonoHttpServer({
@@ -97,6 +102,7 @@ export function createDependencies(config: AppConfig): Dependencies {
       new SessionRoute(getCurrentSession),
       new TokensRoute(getJwks, issueAccessToken),
     ],
+    routes: [new AdminUsersRoute(listUsers, banUser)],
   });
 
   return {
