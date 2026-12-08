@@ -2,7 +2,7 @@ import type { Principal } from "@insaeng/auth/domain";
 import {
   ADMIN_ROLE,
   hasAdminRole,
-  isBanActive,
+  sessionStanding,
   type Session,
 } from "../session-entity.js";
 import type { SessionsRepo } from "../sessions-repo.js";
@@ -34,8 +34,7 @@ export class ResolveSessionCallerUseCaseImpl implements ResolveSessionCallerUseC
     };
   }
 
-  private isLive({ session, user }: Session): boolean {
-    const now = this.now();
-    return !isBanActive(user, now) && session.expiresAt > now;
+  private isLive(current: Session): boolean {
+    return sessionStanding(current, this.now()) === "live";
   }
 }

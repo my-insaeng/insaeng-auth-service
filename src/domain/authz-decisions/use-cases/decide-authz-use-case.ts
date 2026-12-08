@@ -1,6 +1,9 @@
 import type { Principal } from "@insaeng/auth/domain";
+import type { RolesForPrincipalUseCase } from "../../grants/use-cases/roles-for-principal-use-case.js";
 import { appIdentity } from "../../registry/registry-entity.js";
 import type { RegistryStoreRepo } from "../../registry/registry-store-repo.js";
+import { sessionStanding } from "../../sessions/session-entity.js";
+import type { SessionsRepo } from "../../sessions/sessions-repo.js";
 import type { BearerVerifyRepo } from "../bearer-verify-repo.js";
 import {
   bearerToken,
@@ -24,11 +27,15 @@ export class DecideAuthzUseCaseImpl implements DecideAuthzUseCase {
   constructor(
     private readonly registry: RegistryStoreRepo,
     private readonly bearers: BearerVerifyRepo,
+    private readonly sessions: SessionsRepo,
+    private readonly rolesForPrincipal: RolesForPrincipalUseCase,
+    private readonly now: () => Date = () => new Date(),
   ) {}
 
   async execute({
     host,
     authorizationHeader,
+    cookieHeader,
   }: DecideAuthzInput): Promise<AuthzDecision> {
     const app = await this.enabledAppIdentity(host);
     if (app === undefined) {
@@ -36,6 +43,9 @@ export class DecideAuthzUseCaseImpl implements DecideAuthzUseCase {
     }
     if (isPresentHeader(authorizationHeader)) {
       return this.decideBearer(app, authorizationHeader);
+    }
+    if (isPresentHeader(cookieHeader)) {
+      return this.decideSession(app, cookieHeader);
     }
     return deny("no_credentials");
   }
@@ -65,6 +75,35 @@ export class DecideAuthzUseCaseImpl implements DecideAuthzUseCase {
     return principal === undefined
       ? deny("invalid_bearer")
       : allow(app, "bearer", principal);
+  }
+
+  private async decideSession(
+    app: string,
+    cookieHeader: string,
+  ): Promise<AuthzDecision> {
+    const { current } = await this.sessions.findByCookieHeader(cookieHeader);
+    if (current === null) {
+      return deny("no_live_session");
+    }
+    const standing = sessionStanding(current, this.now());
+    if (standing !== "live") {
+      return deny(standing === "banned" ? "banned" : "no_live_session");
+    }
+    const { user } = current;
+    const { roles } = await this.rolesForPrincipal.execute({
+      subject: { kind: "user", id: user.id },
+      app,
+    });
+    if (roles.length === 0) {
+      return deny("no_role");
+    }
+    return allow(app, "session", {
+      kind: "user",
+      id: user.id,
+      roles,
+      email: user.email,
+      name: user.name,
+    });
   }
 }
 
