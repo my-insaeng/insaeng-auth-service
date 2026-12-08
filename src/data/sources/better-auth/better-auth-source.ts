@@ -167,6 +167,20 @@ export interface BetterAuthOAuthClient {
   name?: string | null;
 }
 
+export interface BetterAuthOAuthResource {
+  identifier: string;
+  name: string;
+  accessTokenTtl?: number | null;
+  disabled?: boolean | null;
+  metadata?: unknown;
+}
+export interface BetterAuthOAuthResourceChanges {
+  name?: string;
+  accessTokenTtl?: number | null;
+  disabled?: boolean;
+  metadata?: Record<string, unknown> | null;
+}
+
 export interface BetterAuthSource {
   handler(request: Request): Promise<Response>;
   signInSocial(signIn: BetterAuthSocialSignIn): Promise<BetterAuthRedirect>;
@@ -200,6 +214,18 @@ export interface BetterAuthSource {
     claims: SignedAccessTokenClaims,
     lifetimeSeconds: number,
   ): Promise<string>;
+  listOAuthResources(): Promise<BetterAuthOAuthResource[]>;
+  findOAuthResource(
+    identifier: string,
+  ): Promise<BetterAuthOAuthResource | null>;
+  createOAuthResource(
+    identifier: string,
+    resource: BetterAuthOAuthResourceChanges,
+  ): Promise<void>;
+  updateOAuthResource(
+    identifier: string,
+    changes: BetterAuthOAuthResourceChanges,
+  ): Promise<void>;
 }
 
 type SystemSession = Awaited<
@@ -425,5 +451,50 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
       body: { claims, lifetimeSeconds },
     });
     return token;
+  }
+
+  async listOAuthResources(): Promise<BetterAuthOAuthResource[]> {
+    const resources: unknown = await this.auth.api.adminListOAuthResources({
+      headers: await this.systemSessionHeaders(),
+    });
+    return resources as BetterAuthOAuthResource[];
+  }
+
+  async findOAuthResource(
+    identifier: string,
+  ): Promise<BetterAuthOAuthResource | null> {
+    try {
+      const resource: unknown = await this.auth.api.adminGetOAuthResource({
+        headers: await this.systemSessionHeaders(),
+        params: { identifier },
+      });
+      return resource as BetterAuthOAuthResource;
+    } catch (error) {
+      if (error instanceof APIError && error.status === "NOT_FOUND") {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  async createOAuthResource(
+    identifier: string,
+    resource: BetterAuthOAuthResourceChanges,
+  ): Promise<void> {
+    await this.auth.api.adminCreateOAuthResource({
+      headers: await this.systemSessionHeaders(),
+      body: { ...resource, identifier },
+    });
+  }
+
+  async updateOAuthResource(
+    identifier: string,
+    changes: BetterAuthOAuthResourceChanges,
+  ): Promise<void> {
+    await this.auth.api.adminUpdateOAuthResource({
+      headers: await this.systemSessionHeaders(),
+      params: { identifier },
+      body: changes,
+    });
   }
 }
