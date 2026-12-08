@@ -1,3 +1,4 @@
+import { UnsecuredJWT } from "jose";
 import pg from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { main } from "../src/main.js";
@@ -56,6 +57,48 @@ async function roleOf(email: string): Promise<string | null> {
   } finally {
     await client.end();
   }
+}
+
+function requestUrl(input: string | URL | Request): string {
+  return input instanceof Request ? input.url : input.toString();
+}
+
+async function signUpWithGoogle(origin: string, email: string) {
+  const started = await fetch(`${origin}/api/auth/sign-in/social`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      provider: "google",
+      callbackURL: "https://notes.apps.insaeng.test/",
+    }),
+  });
+  const { url } = (await started.json()) as { url: string };
+  const state = new URL(url).searchParams.get("state") ?? "";
+  const stateCookie = started.headers.getSetCookie()[0]?.split(";")[0] ?? "";
+  const idToken = new UnsecuredJWT({ email, email_verified: true, name: email })
+    .setSubject(email)
+    .setIssuer("https://accounts.google.com")
+    .setAudience(env.GOOGLE_CLIENT_ID)
+    .setIssuedAt()
+    .setExpirationTime("1h")
+    .encode();
+  const realFetch = globalThis.fetch;
+  vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
+    requestUrl(input) === "https://oauth2.googleapis.com/token"
+      ? Promise.resolve(
+          Response.json({
+            access_token: "google-access-token",
+            token_type: "Bearer",
+            expires_in: 3600,
+            id_token: idToken,
+          }),
+        )
+      : realFetch(input, init),
+  );
+  return realFetch(
+    `${origin}/api/auth/callback/google?state=${state}&code=google-code`,
+    { headers: { Cookie: stateCookie }, redirect: "manual" },
+  );
 }
 
 describe("main", () => {
@@ -228,6 +271,24 @@ describe("main", () => {
 
     await expect(roleOf("listed@example.test")).resolves.toBe("admin");
     await expect(roleOf("unlisted@example.test")).resolves.toBe("user");
+  });
+
+  it("promotes a listed user who signs up after start", async () => {
+    const service = await main({
+      ...env,
+      BOOTSTRAP_ADMIN_EMAILS: "Late@Example.test",
+    });
+
+    const signedUp = await signUpWithGoogle(
+      `http://localhost:${String(service.port)}`,
+      "late@example.test",
+    );
+
+    expect(signedUp.status).toBe(302);
+    await vi.waitFor(async () => {
+      expect(await roleOf("late@example.test")).toBe("admin");
+    });
+    await service.stop();
   });
 
   it("rejects when the config is invalid", async () => {
