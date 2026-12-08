@@ -18,3 +18,8 @@ export interface PublicJwk {
 export interface Jwks {
   readonly keys: readonly PublicJwk[];
 }
+
+export interface IssuedAccessToken {
+  readonly token: string;
+  readonly setCookies: readonly string[];
+}

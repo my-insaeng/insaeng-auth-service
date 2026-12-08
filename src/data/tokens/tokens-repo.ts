@@ -14,6 +14,15 @@ export class BetterAuthTokensRepo implements TokensRepo {
     const { keys } = await this.source.getJwks();
     return { keys: keys.map(toPublicJwk) };
   }
+
+  async issueForCookieHeader(
+    cookieHeader: string,
+  ): Promise<string | undefined> {
+    const token = await this.source.getToken(
+      new Headers({ cookie: cookieHeader }),
+    );
+    return token ?? undefined;
+  }
 }
 
 function toPublicJwk(key: BetterAuthJwk): PublicJwk {

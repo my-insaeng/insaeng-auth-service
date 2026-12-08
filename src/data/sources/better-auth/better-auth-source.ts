@@ -5,6 +5,7 @@ import {
   oauthProvider,
 } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
 import { admin, jwt, type UserWithRole } from "better-auth/plugins";
 import {
   createLocalJWKSet,
@@ -180,6 +181,7 @@ export interface BetterAuthSource {
     header: JWSHeaderParameters,
     token: FlattenedJWSInput,
   ): Promise<CryptoKey>;
+  getToken(headers: Headers): Promise<string | null>;
   findUserByEmail(email: string): Promise<BetterAuthUser | null>;
   findUserById(id: string): Promise<BetterAuthUser | null>;
   listUsers(): Promise<BetterAuthUser[]>;
@@ -290,6 +292,18 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
       }
       this.verificationKeys = createLocalJWKSet(await this.getJwks());
       return this.verificationKeys(header, token);
+    }
+  }
+
+  async getToken(headers: Headers): Promise<string | null> {
+    try {
+      const { token } = await this.auth.api.getToken({ headers });
+      return token;
+    } catch (error) {
+      if (error instanceof APIError && error.status === "UNAUTHORIZED") {
+        return null;
+      }
+      throw error;
     }
   }
 

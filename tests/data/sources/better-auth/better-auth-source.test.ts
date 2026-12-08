@@ -275,6 +275,15 @@ describe("PostgresBetterAuthSource", () => {
     expect(response.headers.get("set-auth-jwt")).toBeNull();
   });
 
+  it("gets a session JWT for a signed-in user and none without a session", async () => {
+    await createUser("token-reader");
+
+    const token = await source.getToken(await sessionHeaders("token-reader"));
+
+    expect(decodeJwt(token ?? "").sub).toBe("token-reader");
+    await expect(source.getToken(new Headers())).resolves.toBeNull();
+  });
+
   it("serves a JWKS from the migrated jwks table", async () => {
     const jwks = await source.getJwks();
 
