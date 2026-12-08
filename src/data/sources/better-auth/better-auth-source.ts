@@ -26,11 +26,6 @@ export interface BetterAuthSourceOptions {
   googleClientSecret: string;
   cookieDomain: string;
   systemUserId?: string;
-  onUserCreated?: (user: BetterAuthCreatedUser) => Promise<void>;
-}
-
-export interface BetterAuthCreatedUser {
-  email: string;
 }
 
 function createBetterAuth(config: BetterAuthSourceOptions) {
@@ -64,11 +59,6 @@ function createBetterAuth(config: BetterAuthSourceOptions) {
     },
     databaseHooks: {
       user: {
-        create: {
-          after: async ({ email }): Promise<void> => {
-            await config.onUserCreated?.({ email });
-          },
-        },
         update: {
           after: async (user): Promise<void> => {
             if (user.banned !== true) {

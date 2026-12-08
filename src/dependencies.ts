@@ -16,7 +16,6 @@ import { BetterAuthUsersRepo } from "./data/users/users-repo.js";
 import { PostgresBetterAuthSource } from "./data/sources/better-auth/better-auth-source.js";
 import { PostgresDbSource } from "./data/sources/db/db-source.js";
 import { StartSignInUseCaseImpl } from "./domain/sign-in/use-cases/start-sign-in-use-case.js";
-import { normalizeEmail } from "./domain/users/user-entity.js";
 import { BootstrapAdminsUseCaseImpl } from "./domain/users/use-cases/bootstrap-admins-use-case.js";
 import type { BootstrapAdminsUseCase } from "./domain/users/use-cases/bootstrap-admins-use-case.js";
 
@@ -43,10 +42,6 @@ export function createDependencies(config: AppConfig): Dependencies {
     logger.warn({ err }, "idle database client failed");
   });
 
-  const bootstrapAdminEmails = new Set(
-    config.bootstrapAdminEmails.map(normalizeEmail),
-  );
-
   // Data
   const db = new PostgresDbSource({ pool });
   const betterAuth = new PostgresBetterAuthSource({
@@ -56,17 +51,6 @@ export function createDependencies(config: AppConfig): Dependencies {
     googleClientId: config.googleClientId,
     googleClientSecret: config.googleClientSecret,
     cookieDomain: config.cookieDomain,
-    onUserCreated: async ({ email }) => {
-      if (!bootstrapAdminEmails.has(normalizeEmail(email))) {
-        return;
-      }
-      try {
-        const { promoted } = await bootstrapAdmins.execute({ emails: [email] });
-        logger.info({ promoted }, "promoted bootstrap admins on sign-up");
-      } catch (err) {
-        logger.error({ err }, "bootstrap admin promotion on sign-up failed");
-      }
-    },
   });
   const signInRepo = new BetterAuthSignInRepo(betterAuth);
   const usersRepo = new BetterAuthUsersRepo(betterAuth);
