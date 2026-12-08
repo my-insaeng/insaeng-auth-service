@@ -1,6 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { oauthProvider } from "@better-auth/oauth-provider";
+import {
+  oauthDeviceAuthorization,
+  oauthProvider,
+} from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
 import { admin, jwt, type UserWithRole } from "better-auth/plugins";
 import type pg from "pg";
@@ -90,6 +93,7 @@ function createBetterAuth(config: BetterAuthSourceOptions) {
           "authorization_code",
           "refresh_token",
           "client_credentials",
+          "urn:ietf:params:oauth:grant-type:device_code",
         ],
         accessTokenExpiresIn: accessTokenSeconds,
         m2mAccessTokenExpiresIn: accessTokenSeconds,
@@ -99,6 +103,7 @@ function createBetterAuth(config: BetterAuthSourceOptions) {
         clientReference: () => registryClientReference,
         generateClientId: () => requestedClientId.getStore() ?? randomUUID(),
       }),
+      oauthDeviceAuthorization(),
     ],
   });
   return auth;
