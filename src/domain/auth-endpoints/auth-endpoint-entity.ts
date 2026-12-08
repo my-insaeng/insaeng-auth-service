@@ -10,6 +10,11 @@ export const authEndpoints: readonly AuthEndpoint[] = [
   { method: "POST", path: "/api/auth/oauth2/revoke" },
   { method: "GET", path: "/api/auth/oauth2/userinfo" },
   { method: "POST", path: "/api/auth/oauth2/userinfo" },
+  { method: "GET", path: "/api/auth/oauth2/authorize" },
+  { method: "POST", path: "/api/auth/device/code" },
+  { method: "GET", path: "/api/auth/device" },
+  { method: "POST", path: "/api/auth/device/approve" },
+  { method: "POST", path: "/api/auth/device/deny" },
 ];
 
 export function findAuthEndpoint(
