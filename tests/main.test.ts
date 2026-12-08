@@ -146,6 +146,17 @@ describe("main", () => {
     await service.stop();
   });
 
+  it("keeps the devices list behind the session cookie", async () => {
+    const service = await main(env);
+
+    const response = await fetch(
+      `http://localhost:${String(service.port)}/api/devices`,
+    );
+
+    expect(response.status).toBe(401);
+    await service.stop();
+  });
+
   it("returns a declined Google sign-in to the app with its error and expires the state cookie", async () => {
     const service = await main(env);
     const origin = `http://localhost:${String(service.port)}`;
