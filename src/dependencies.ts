@@ -9,7 +9,11 @@ import { BearerAuthenticationMiddleware } from "./app/http/bearer-authentication
 import { HealthRoute } from "./app/http/health/health-route.js";
 import { HonoHttpServer } from "./app/http/http-server.js";
 import type { HttpServer } from "./app/http/http-server.js";
+import { SignInRoute } from "./app/http/sign-in/sign-in-route.js";
+import { BetterAuthSignInRepo } from "./data/sign-in/sign-in-repo.js";
+import { PostgresBetterAuthSource } from "./data/sources/better-auth/better-auth-source.js";
 import { PostgresDbSource } from "./data/sources/db/db-source.js";
+import { StartSignInUseCaseImpl } from "./domain/sign-in/use-cases/start-sign-in-use-case.js";
 
 const authzDir = fileURLToPath(new URL("../authz", import.meta.url));
 
@@ -35,14 +39,30 @@ export function createDependencies(config: AppConfig): Dependencies {
 
   // Data
   const db = new PostgresDbSource({ pool });
+  const betterAuth = new PostgresBetterAuthSource({
+    pool,
+    baseUrl: config.baseUrl,
+    secret: config.betterAuthSecret,
+    googleClientId: config.googleClientId,
+    googleClientSecret: config.googleClientSecret,
+    cookieDomain: config.cookieDomain,
+  });
+  const signInRepo = new BetterAuthSignInRepo(betterAuth);
 
   // Domain
+  const startSignIn = new StartSignInUseCaseImpl(signInRepo, {
+    parentDomain: config.cookieDomain,
+    fallback: config.baseUrl,
+  });
 
   // App
   const server: HttpServer = new HonoHttpServer({
     logger,
     authentication: new BearerAuthenticationMiddleware(auth.verifyAccessToken),
-    publicRoutes: [new HealthRoute(() => db.ping())],
+    publicRoutes: [
+      new HealthRoute(() => db.ping()),
+      new SignInRoute(startSignIn),
+    ],
   });
 
   return { logger, app: server.app, close: () => pool.end() };

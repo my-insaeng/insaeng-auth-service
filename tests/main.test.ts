@@ -52,6 +52,35 @@ describe("main", () => {
     expect(end.mock.contexts[0]).toMatchObject({ ended: true });
   });
 
+  it("starts Google sign-in against the migrated database", async () => {
+    const service = await main(env);
+
+    const response = await fetch(
+      `http://localhost:${String(service.port)}/api/auth/sign-in/social`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: "google",
+          callbackURL: "https://notes.apps.insaeng.test/",
+        }),
+      },
+    );
+    const { url } = (await response.json()) as { url: string };
+
+    expect(response.status).toBe(200);
+    expect(new URL(url).origin).toBe("https://accounts.google.com");
+    expect(new URL(url).searchParams.get("redirect_uri")).toBe(
+      "https://auth.apps.insaeng.test/api/auth/callback/google",
+    );
+    expect(response.headers.getSetCookie()).toEqual([
+      expect.stringMatching(
+        /^__Secure-better-auth\.state=.+; Max-Age=300; Domain=apps\.insaeng\.test; Path=\/; HttpOnly; Secure; SameSite=Lax$/,
+      ),
+    ]);
+    await service.stop();
+  });
+
   it("keeps serving after an idle database client fails", async () => {
     const service = await main(env);
     const readyz = `http://localhost:${String(service.port)}/readyz`;

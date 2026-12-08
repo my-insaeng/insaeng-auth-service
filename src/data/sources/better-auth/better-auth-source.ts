@@ -93,8 +93,19 @@ export type BetterAuthUserChanges = Partial<
   Pick<BetterAuthUser, "role" | "banned" | "banReason" | "banExpires">
 >;
 
+export interface BetterAuthSocialSignIn {
+  provider: "google";
+  callbackURL: string;
+  errorCallbackURL: string;
+}
+export interface BetterAuthRedirect {
+  url: string;
+  setCookies: string[];
+}
+
 export interface BetterAuthSource {
   handler(request: Request): Promise<Response>;
+  signInSocial(signIn: BetterAuthSocialSignIn): Promise<BetterAuthRedirect>;
   getSession(headers: Headers): Promise<BetterAuthSession | null>;
   getJwks(): Promise<BetterAuthJwks>;
   findUserByEmail(email: string): Promise<BetterAuthUser | null>;
@@ -119,6 +130,19 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
 
   handler(request: Request): Promise<Response> {
     return this.auth.handler(request);
+  }
+
+  async signInSocial(
+    signIn: BetterAuthSocialSignIn,
+  ): Promise<BetterAuthRedirect> {
+    const { headers, response } = await this.auth.api.signInSocial({
+      body: signIn,
+      returnHeaders: true,
+    });
+    if (response.url === undefined) {
+      throw new Error(`better-auth gave no sign-in URL for ${signIn.provider}`);
+    }
+    return { url: response.url, setCookies: headers.getSetCookie() };
   }
 
   getSession(headers: Headers): Promise<BetterAuthSession | null> {
