@@ -51,6 +51,7 @@ const context = await source.auth.$context;
 const tokenEndpoint = `${baseUrl}/api/auth/oauth2/token`;
 const notesResource = "https://notes.apps.example.test";
 const cliRedirectUri = "http://127.0.0.1:8765/callback";
+const cliClientId = "insaeng-cli";
 
 async function sessionHeaders(userId: string): Promise<Headers> {
   const session = await context.internalAdapter.createSession(userId);
@@ -96,6 +97,60 @@ function pkcePair() {
   return { verifier, challenge };
 }
 
+async function signInThroughCli(userId: string) {
+  const browserHeaders = await sessionHeaders(userId);
+  const { verifier, challenge } = pkcePair();
+  const query = new URLSearchParams({
+    response_type: "code",
+    client_id: cliClientId,
+    redirect_uri: cliRedirectUri,
+    scope: "openid offline_access",
+    state: "state",
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    resource: notesResource,
+  });
+  const authorize = await source.handler(
+    new Request(`${baseUrl}/api/auth/oauth2/authorize?${query.toString()}`, {
+      headers: browserHeaders,
+      redirect: "manual",
+    }),
+  );
+  const code = new URL(
+    authorize.headers.get("location") ?? "",
+  ).searchParams.get("code");
+  const response = await requestToken({
+    grant_type: "authorization_code",
+    code: code ?? "",
+    redirect_uri: cliRedirectUri,
+    client_id: cliClientId,
+    code_verifier: verifier,
+    resource: notesResource,
+  });
+  return { response, browserHeaders };
+}
+
+async function refreshTokenFor(userId: string) {
+  const { response, browserHeaders } = await signInThroughCli(userId);
+  const tokens = (await response.json()) as Record<string, string>;
+  return { refreshToken: tokens.refresh_token ?? "", browserHeaders };
+}
+
+function refresh(refreshToken: string): Promise<Response> {
+  return requestToken({
+    grant_type: "refresh_token",
+    refresh_token: refreshToken,
+    client_id: cliClientId,
+    resource: notesResource,
+  });
+}
+
+async function createPerson(): Promise<string> {
+  const id = randomUUID();
+  await createUser(id);
+  return id;
+}
+
 let systemHeaders: Headers;
 let personId: string;
 
@@ -108,6 +163,20 @@ beforeAll(async () => {
     headers: systemHeaders,
     body: { identifier: notesResource, name: "notes" },
   });
+  await requestedClientId.run(cliClientId, () =>
+    source.auth.api.adminCreateOAuthClient({
+      headers: systemHeaders,
+      body: {
+        application_type: "native",
+        token_endpoint_auth_method: "none",
+        redirect_uris: [cliRedirectUri],
+        grant_types: ["authorization_code", "refresh_token"],
+        scope: "openid offline_access",
+        skip_consent: true,
+        resources: [notesResource],
+      },
+    }),
+  );
 });
 
 describe("PostgresBetterAuthSource", () => {
@@ -142,53 +211,10 @@ describe("PostgresBetterAuthSource", () => {
   });
 
   it("issues a resource-bound EdDSA JWT and a refresh token through code and PKCE", async () => {
-    const client = await requestedClientId.run("insaeng-cli", () =>
-      source.auth.api.adminCreateOAuthClient({
-        headers: systemHeaders,
-        body: {
-          application_type: "native",
-          token_endpoint_auth_method: "none",
-          redirect_uris: [cliRedirectUri],
-          grant_types: ["authorization_code", "refresh_token"],
-          scope: "openid offline_access",
-          skip_consent: true,
-          resources: [notesResource],
-        },
-      }),
-    );
-    const { verifier, challenge } = pkcePair();
-    const query = new URLSearchParams({
-      response_type: "code",
-      client_id: client.client_id,
-      redirect_uri: cliRedirectUri,
-      scope: "openid offline_access",
-      state: "state",
-      code_challenge: challenge,
-      code_challenge_method: "S256",
-      resource: notesResource,
-    });
-
-    const authorize = await source.handler(
-      new Request(`${baseUrl}/api/auth/oauth2/authorize?${query.toString()}`, {
-        headers: await sessionHeaders(personId),
-        redirect: "manual",
-      }),
-    );
-    const code = new URL(
-      authorize.headers.get("location") ?? "",
-    ).searchParams.get("code");
-    const response = await requestToken({
-      grant_type: "authorization_code",
-      code: code ?? "",
-      redirect_uri: cliRedirectUri,
-      client_id: client.client_id,
-      code_verifier: verifier,
-      resource: notesResource,
-    });
+    const { response } = await signInThroughCli(personId);
     const tokens = (await response.json()) as Record<string, string>;
     const claims = decodeJwt(tokens.access_token ?? "");
 
-    expect(client.client_id).toBe("insaeng-cli");
     expect(response.status).toBe(200);
     expect(tokens.refresh_token).toEqual(expect.any(String));
     expect(decodeProtectedHeader(tokens.access_token ?? "")).toMatchObject({
@@ -202,6 +228,64 @@ describe("PostgresBetterAuthSource", () => {
     });
     expect(claims.aud).toContain(notesResource);
     expect((claims.exp ?? 0) - (claims.iat ?? 0)).toBe(300);
+  });
+
+  it("refuses a banned user's refresh token", async () => {
+    const userId = await createPerson();
+    const { refreshToken } = await refreshTokenFor(userId);
+
+    await source.updateUser(userId, { banned: true });
+    const response = await refresh(refreshToken);
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+      error: "invalid_grant",
+    });
+  });
+
+  it("refuses the refresh token of a user banned through the admin plugin", async () => {
+    const adminId = await createPerson();
+    await source.updateUser(adminId, { role: "admin" });
+    const userId = await createPerson();
+    const { refreshToken } = await refreshTokenFor(userId);
+
+    await source.auth.api.banUser({
+      headers: await sessionHeaders(adminId),
+      body: { userId },
+    });
+    const response = await refresh(refreshToken);
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+      error: "invalid_grant",
+    });
+  });
+
+  it("keeps refreshing for a user whose other fields change", async () => {
+    const userId = await createPerson();
+    const { refreshToken } = await refreshTokenFor(userId);
+
+    await source.updateUser(userId, { role: "user", banned: false });
+    const response = await refresh(refreshToken);
+
+    expect(response.status).toBe(200);
+  });
+
+  it("keeps refreshing after the user signs out of the browser", async () => {
+    const userId = await createPerson();
+    const { refreshToken, browserHeaders } = await refreshTokenFor(userId);
+
+    const signOut = await source.handler(
+      new Request(`${baseUrl}/api/auth/sign-out`, {
+        method: "POST",
+        headers: browserHeaders,
+      }),
+    );
+    const response = await refresh(refreshToken);
+
+    expect(signOut.status).toBe(200);
+    await expect(source.getSession(browserHeaders)).resolves.toBeNull();
+    expect(response.status).toBe(200);
   });
 
   it("issues a client-credentials JWT to a private_key_jwt client", async () => {
