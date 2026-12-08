@@ -127,6 +127,7 @@ export class BetterAuthFlow {
   async signInWithPkce(
     userId: string,
     client: PublicFlowClient,
+    clientAuth: Record<string, string> = {},
   ): Promise<TokenResponse> {
     const verifier = randomBytes(32).toString("base64url");
     const challenge = createHash("sha256").update(verifier).digest("base64url");
@@ -156,18 +157,21 @@ export class BetterAuthFlow {
       client_id: client.clientId,
       code_verifier: verifier,
       resource: client.resource,
+      ...clientAuth,
     });
   }
 
   refresh(
     refreshToken: string,
     client: PublicFlowClient,
+    clientAuth: Record<string, string> = {},
   ): Promise<TokenResponse> {
     return this.requestToken({
       grant_type: "refresh_token",
       refresh_token: refreshToken,
       client_id: client.clientId,
       resource: client.resource,
+      ...clientAuth,
     });
   }
 }

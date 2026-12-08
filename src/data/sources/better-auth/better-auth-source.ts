@@ -7,7 +7,10 @@ import {
 import { betterAuth } from "better-auth";
 import { admin, jwt, type UserWithRole } from "better-auth/plugins";
 import type pg from "pg";
-import { InsaengPluginSource } from "./insaeng-plugin-source.js";
+import {
+  type ClientJwks,
+  InsaengPluginSource,
+} from "./insaeng-plugin-source.js";
 
 const secondsPerDay = 60 * 60 * 24;
 const userPageSize = 100;
@@ -177,6 +180,7 @@ export interface BetterAuthSource {
   findRefreshToken(id: string): Promise<BetterAuthRefreshToken | null>;
   revokeRefreshToken(id: string): Promise<void>;
   findOAuthClients(clientIds: string[]): Promise<BetterAuthOAuthClient[]>;
+  replaceClientJwks(clientId: string, jwks: ClientJwks): Promise<void>;
 }
 
 type SystemSession = Awaited<
@@ -352,5 +356,9 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
       model: "oauthClient",
       where: [{ field: "clientId", operator: "in", value: clientIds }],
     });
+  }
+
+  async replaceClientJwks(clientId: string, jwks: ClientJwks): Promise<void> {
+    await this.auth.api.insaengReplaceClientJwks({ body: { clientId, jwks } });
   }
 }
