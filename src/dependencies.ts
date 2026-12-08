@@ -43,7 +43,9 @@ import { VerifyRequestUseCaseImpl } from "./domain/authz-decisions/use-cases/ver
 import { ListDevicesUseCaseImpl } from "./domain/devices/use-cases/list-devices-use-case.js";
 import { RevokeDeviceUseCaseImpl } from "./domain/devices/use-cases/revoke-device-use-case.js";
 import { ListInertGrantsUseCaseImpl } from "./domain/grants/use-cases/list-inert-grants-use-case.js";
+import { GrantRoleUseCaseImpl } from "./domain/grants/use-cases/grant-role-use-case.js";
 import { ListGrantsUseCaseImpl } from "./domain/grants/use-cases/list-grants-use-case.js";
+import { RevokeRoleUseCaseImpl } from "./domain/grants/use-cases/revoke-role-use-case.js";
 import { RolesForPrincipalUseCaseImpl } from "./domain/grants/use-cases/roles-for-principal-use-case.js";
 import { ReadRegistryStatusUseCaseImpl } from "./domain/registry/use-cases/read-registry-status-use-case.js";
 import { RunRegistrySyncUseCaseImpl } from "./domain/registry/use-cases/run-registry-sync-use-case.js";
@@ -135,6 +137,12 @@ export function createDependencies(config: AppConfig): Dependencies {
     authEndpointsRepo,
   );
   const listGrants = new ListGrantsUseCaseImpl(grantsRepo, assertCan);
+  const grantRole = new GrantRoleUseCaseImpl(
+    grantsRepo,
+    registryStoreRepo,
+    assertCan,
+  );
+  const revokeRole = new RevokeRoleUseCaseImpl(grantsRepo, assertCan);
   const rolesForPrincipal = new RolesForPrincipalUseCaseImpl(
     grantsRepo,
     registryStoreRepo,
@@ -193,7 +201,7 @@ export function createDependencies(config: AppConfig): Dependencies {
     routes: [
       new AdminUsersRoute(listUsers, banUser),
       new AdminRegistryRoute(readRegistryStatus),
-      new AdminGrantsRoute(listGrants),
+      new AdminGrantsRoute(listGrants, grantRole, revokeRole),
       new DevicesRoute(listDevices, revokeDevice),
     ],
   });
