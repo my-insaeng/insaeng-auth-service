@@ -149,6 +149,12 @@ function toUpdate(client: Client) {
   } satisfies BetterAuthOAuthClientUpdate;
 }
 
+function linkedApps(client: Client): string[] {
+  return [
+    ...new Set([...client.apps, ...client.grants.map((grant) => grant.app)]),
+  ];
+}
+
 export class ProviderRegistryStoreRepo implements RegistryStoreRepo {
   constructor(
     private readonly betterAuth: BetterAuthSource,
@@ -209,6 +215,7 @@ export class ProviderRegistryStoreRepo implements RegistryStoreRepo {
         });
       }
     }
+    await this.syncLinks(client);
   }
 
   async disableClient(id: string): Promise<void> {
@@ -269,5 +276,16 @@ export class ProviderRegistryStoreRepo implements RegistryStoreRepo {
       ],
       noRows,
     );
+  }
+
+  private async syncLinks(client: Client): Promise<void> {
+    const wanted = linkedApps(client);
+    const linked = await this.betterAuth.listClientResources(client.id);
+    for (const identity of wanted.filter((app) => !linked.includes(app))) {
+      await this.betterAuth.linkClientResource(client.id, identity);
+    }
+    for (const identity of linked.filter((app) => !wanted.includes(app))) {
+      await this.betterAuth.unlinkClientResource(client.id, identity);
+    }
   }
 }

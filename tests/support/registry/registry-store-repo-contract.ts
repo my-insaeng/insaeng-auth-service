@@ -46,10 +46,11 @@ export function describeRegistryStoreRepoContract(
     });
 
     it("updates a client in place by id", async () => {
+      await repo.upsertApp(anApp());
       await repo.upsertClient(aClient());
       const updated = aClient({
         grantTypes: ["authorization_code", "refresh_token"],
-        redirectUris: ["insaeng://callback"],
+        redirectUris: ["com.jaewonyang.insaeng:/callback"],
       });
 
       await repo.upsertClient(updated);
@@ -74,6 +75,7 @@ export function describeRegistryStoreRepoContract(
           { app: "https://notes.apps.jaewonyang.com", roles: ["reader"] },
         ],
       });
+      await repo.upsertApp(anApp());
       await repo.upsertClient(client);
 
       await repo.disableClient(client.id);
