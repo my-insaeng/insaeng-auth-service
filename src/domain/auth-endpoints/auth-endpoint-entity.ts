@@ -7,6 +7,9 @@ export interface AuthEndpoint {
 
 export const authEndpoints: readonly AuthEndpoint[] = [
   { method: "POST", path: "/api/auth/oauth2/token" },
+  { method: "POST", path: "/api/auth/oauth2/revoke" },
+  { method: "GET", path: "/api/auth/oauth2/userinfo" },
+  { method: "POST", path: "/api/auth/oauth2/userinfo" },
 ];
 
 export function findAuthEndpoint(
