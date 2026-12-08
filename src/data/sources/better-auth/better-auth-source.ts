@@ -71,6 +71,14 @@ function createBetterAuth(config: BetterAuthSourceOptions) {
     },
     databaseHooks: {
       user: {
+        create: {
+          after: async (user): Promise<void> => {
+            await config.pool.query(
+              "INSERT INTO user_created (user_id, email) VALUES ($1, $2)",
+              [user.id, user.email],
+            );
+          },
+        },
         update: {
           after: async (user): Promise<void> => {
             if (user.banned !== true) {
