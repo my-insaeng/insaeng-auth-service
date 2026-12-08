@@ -3,7 +3,9 @@ import type { DeclaredRegistryRepo } from "../declared-registry-repo.js";
 import {
   appIdentity,
   type App,
+  type Client,
   type DeclaredApp,
+  type DeclaredClient,
   type SyncStatus,
 } from "../registry-entity.js";
 import type { RegistryStoreRepo } from "../registry-store-repo.js";
@@ -46,18 +48,28 @@ export class SyncRegistryUseCaseImpl implements SyncRegistryUseCase {
   ) {}
 
   async execute(): Promise<SyncRegistryOutput> {
-    const [declaredApps, storedApps] = await Promise.all([
-      this.declared.listApps(),
-      this.store.listApps(),
-    ]);
-    const apps = await this.syncApps(declaredApps, storedApps);
-    return { apps, clients: new Map() };
+    const [declaredApps, declaredClients, storedApps, storedClients] =
+      await Promise.all([
+        this.declared.listApps(),
+        this.declared.listClients(),
+        this.store.listApps(),
+        this.store.listClients(),
+      ]);
+
+    const { statuses: appStatuses, identities } = await this.syncApps(
+      declaredApps,
+      storedApps,
+    );
+    const clientStatuses = await this.syncClients(
+      declaredClients,
+      storedClients,
+      appStatuses,
+      identities,
+    );
+    return { apps: appStatuses, clients: clientStatuses };
   }
 
-  private async syncApps(
-    declaredApps: DeclaredApp[],
-    storedApps: App[],
-  ): Promise<Map<string, SyncStatus>> {
+  private async syncApps(declaredApps: DeclaredApp[], storedApps: App[]) {
     const storedByIdentity = new Map(
       storedApps.map((app) => [app.identity, app]),
     );
@@ -66,6 +78,7 @@ export class SyncRegistryUseCaseImpl implements SyncRegistryUseCase {
       appIdentity(app.host),
     );
     const statuses = new Map<string, SyncStatus>();
+    const identities = new Map<string, string>();
 
     for (const declaredApp of declaredApps) {
       const identity = appIdentity(declaredApp.host);
@@ -100,6 +113,7 @@ export class SyncRegistryUseCaseImpl implements SyncRegistryUseCase {
         await this.store.upsertApp(app);
       }
       statuses.set(declaredApp.name, ready);
+      identities.set(declaredApp.name, identity);
     }
 
     const declaredIdentities = new Set(
@@ -108,6 +122,86 @@ export class SyncRegistryUseCaseImpl implements SyncRegistryUseCase {
     for (const storedApp of storedApps) {
       if (storedApp.enabled && !declaredIdentities.has(storedApp.identity)) {
         await this.store.disableApp(storedApp.identity);
+      }
+    }
+    return { statuses, identities };
+  }
+
+  private async syncClients(
+    declaredClients: DeclaredClient[],
+    storedClients: Client[],
+    appStatuses: ReadonlyMap<string, SyncStatus>,
+    identities: ReadonlyMap<string, string>,
+  ) {
+    const storedById = new Map(
+      storedClients.map((client) => [client.id, client]),
+    );
+    const hasDuplicateName = isDuplicated(
+      declaredClients,
+      (client) => client.name,
+    );
+    const statuses = new Map<string, SyncStatus>();
+
+    for (const declaredClient of declaredClients) {
+      if (hasDuplicateName(declaredClient)) {
+        statuses.set(
+          declaredClient.name,
+          conflict(
+            "DuplicateName",
+            `More than one Client is named ${declaredClient.name}`,
+          ),
+        );
+        continue;
+      }
+      const linkedApps = [
+        ...new Set([
+          ...declaredClient.apps,
+          ...declaredClient.grants.map((grant) => grant.app),
+        ]),
+      ];
+      const unknownApps = linkedApps.filter((name) => !appStatuses.has(name));
+      if (unknownApps.length > 0) {
+        statuses.set(
+          declaredClient.name,
+          conflict("UnknownApp", `No App is named ${unknownApps.join(", ")}`),
+        );
+        continue;
+      }
+      const conflictedApps = linkedApps.filter((name) => !identities.has(name));
+      if (conflictedApps.length > 0) {
+        statuses.set(
+          declaredClient.name,
+          conflict(
+            "ConflictedApp",
+            `These Apps have conflicts: ${conflictedApps.join(", ")}`,
+          ),
+        );
+        continue;
+      }
+      const identityOf = (name: string) => identities.get(name) ?? name;
+      const client: Client = {
+        id: declaredClient.name,
+        type: declaredClient.type,
+        redirectUris: declaredClient.redirectUris,
+        grantTypes: declaredClient.grantTypes,
+        apps: declaredClient.apps.map(identityOf),
+        jwks: declaredClient.jwks,
+        grants: declaredClient.grants.map((grant) => ({
+          app: identityOf(grant.app),
+          roles: grant.roles,
+        })),
+        enabled: true,
+      };
+      if (!isDeepStrictEqual(storedById.get(client.id), client)) {
+        await this.store.upsertClient(client);
+      }
+      statuses.set(declaredClient.name, ready);
+    }
+
+    const declaredNames = new Set(declaredClients.map((client) => client.name));
+    for (const storedClient of storedClients) {
+      if (storedClient.enabled && !declaredNames.has(storedClient.id)) {
+        await this.store.disableClient(storedClient.id);
       }
     }
     return statuses;

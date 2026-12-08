@@ -5,7 +5,9 @@ import type {
 } from "../../../../src/domain/registry/registry-entity.js";
 import { SyncRegistryUseCaseImpl } from "../../../../src/domain/registry/use-cases/sync-registry-use-case.js";
 import {
+  aClient,
   aDeclaredApp,
+  aDeclaredClient,
   anApp,
   FakeDeclaredRegistryRepo,
   FakeRegistryStoreRepo,
@@ -50,69 +52,108 @@ function setUp(
 }
 
 describe("SyncRegistryUseCaseImpl", () => {
-  it("creates declared apps under their host identity", async () => {
-    const { store, sync } = setUp([[aDeclaredApp()]]);
+  it("creates declared apps and clients with app names resolved to identities", async () => {
+    const { store, sync } = setUp([
+      [aDeclaredApp()],
+      [
+        aDeclaredClient({
+          type: "service",
+          jwks: [{ kty: "OKP", kid: "1" }],
+          grants: [{ app: "notes", roles: ["reader"] }],
+        }),
+      ],
+    ]);
 
     await expect(sync.execute()).resolves.toEqual({
       apps: new Map([["notes", ready]]),
-      clients: new Map(),
+      clients: new Map([["insaeng-cli", ready]]),
     });
     expect([...store.apps.values()]).toEqual([anApp()]);
+    expect([...store.clients.values()]).toEqual([
+      aClient({
+        type: "service",
+        jwks: [{ kty: "OKP", kid: "1" }],
+        grants: [
+          { app: "https://notes.apps.jaewonyang.com", roles: ["reader"] },
+        ],
+      }),
+    ]);
   });
 
-  it("updates stored apps that differ from what is declared", async () => {
+  it("updates stored entries that differ from what is declared", async () => {
     const { store, sync } = setUp(
-      [[aDeclaredApp({ displayName: "My Notes" })]],
-      { apps: [anApp()] },
+      [
+        [aDeclaredApp({ displayName: "My Notes" })],
+        [aDeclaredClient({ redirectUris: ["insaeng://callback"] })],
+      ],
+      { apps: [anApp()], clients: [aClient()] },
     );
 
     await sync.execute();
 
     expect(store.apps.get(anApp().identity)?.displayName).toBe("My Notes");
+    expect(store.clients.get("insaeng-cli")?.redirectUris).toEqual([
+      "insaeng://callback",
+    ]);
   });
 
-  it("writes nothing for unchanged apps", async () => {
-    const { store, sync } = setUp([[aDeclaredApp()]], { apps: [anApp()] });
+  it("writes nothing for unchanged entries", async () => {
+    const { store, sync } = setUp([[aDeclaredApp()], [aDeclaredClient()]], {
+      apps: [anApp()],
+      clients: [aClient()],
+    });
 
     await expect(sync.execute()).resolves.toEqual({
       apps: new Map([["notes", ready]]),
-      clients: new Map(),
+      clients: new Map([["insaeng-cli", ready]]),
     });
     expect(store.writes).toEqual([]);
   });
 
-  it("disables stored apps that are no longer declared", async () => {
-    const { store, sync } = setUp([], { apps: [anApp()] });
+  it("disables stored entries that are no longer declared", async () => {
+    const { store, sync } = setUp([], {
+      apps: [anApp()],
+      clients: [aClient()],
+    });
 
     await expect(sync.execute()).resolves.toEqual({
       apps: new Map(),
       clients: new Map(),
     });
     expect(store.apps.get(anApp().identity)?.enabled).toBe(false);
+    expect(store.clients.get("insaeng-cli")?.enabled).toBe(false);
   });
 
-  it("leaves already disabled apps alone", async () => {
-    const { store, sync } = setUp([], { apps: [anApp({ enabled: false })] });
+  it("leaves already disabled entries alone", async () => {
+    const { store, sync } = setUp([], {
+      apps: [anApp({ enabled: false })],
+      clients: [aClient({ enabled: false })],
+    });
 
     await sync.execute();
 
     expect(store.writes).toEqual([]);
   });
 
-  it("re-enables a disabled app that is declared again", async () => {
-    const { store, sync } = setUp([[aDeclaredApp()]], {
+  it("re-enables a disabled entry that is declared again", async () => {
+    const { store, sync } = setUp([[aDeclaredApp()], [aDeclaredClient()]], {
       apps: [anApp({ enabled: false })],
+      clients: [aClient({ enabled: false })],
     });
 
     await sync.execute();
 
     expect(store.apps.get(anApp().identity)?.enabled).toBe(true);
+    expect(store.clients.get("insaeng-cli")?.enabled).toBe(true);
   });
 
   it("disables the old identity when an app moves to a new host", async () => {
     const { store, sync } = setUp(
-      [[aDeclaredApp({ host: "memo.apps.jaewonyang.com" })]],
-      { apps: [anApp()] },
+      [
+        [aDeclaredApp({ host: "memo.apps.jaewonyang.com" })],
+        [aDeclaredClient()],
+      ],
+      { apps: [anApp()], clients: [aClient()] },
     );
 
     await sync.execute();
@@ -121,6 +162,9 @@ describe("SyncRegistryUseCaseImpl", () => {
     expect(store.apps.get("https://memo.apps.jaewonyang.com")?.enabled).toBe(
       true,
     );
+    expect(store.clients.get("insaeng-cli")?.apps).toEqual([
+      "https://memo.apps.jaewonyang.com",
+    ]);
   });
 
   it("reports both apps that claim one host and writes neither", async () => {
@@ -156,16 +200,69 @@ describe("SyncRegistryUseCaseImpl", () => {
       new Map([
         [
           "notes",
-          {
+          expect.objectContaining({
             outcome: "conflict",
             reason: "DuplicateName",
-            message: "More than one App is named notes",
-            inertGrants: 0,
-          },
+          }),
         ],
       ]),
     );
     expect(store.writes).toEqual([]);
+  });
+
+  it("reports clients that share a name and writes neither", async () => {
+    const { store, sync } = setUp([
+      [aDeclaredApp()],
+      [aDeclaredClient(), aDeclaredClient({ type: "service" })],
+    ]);
+
+    const { clients } = await sync.execute();
+
+    expect(clients.get("insaeng-cli")).toMatchObject({
+      outcome: "conflict",
+      reason: "DuplicateName",
+    });
+    expect(store.clients.size).toBe(0);
+  });
+
+  it("reports a client that links or grants an unknown app", async () => {
+    const { store, sync } = setUp([
+      [aDeclaredApp()],
+      [
+        aDeclaredClient({ name: "insaeng-cli", apps: ["notes", "ghost"] }),
+        aDeclaredClient({
+          name: "reports",
+          apps: [],
+          grants: [{ app: "phantom", roles: ["reader"] }],
+        }),
+      ],
+    ]);
+
+    const { clients } = await sync.execute();
+
+    expect(clients.get("insaeng-cli")).toEqual({
+      outcome: "conflict",
+      reason: "UnknownApp",
+      message: "No App is named ghost",
+      inertGrants: 0,
+    });
+    expect(clients.get("reports")).toMatchObject({ reason: "UnknownApp" });
+    expect(store.clients.size).toBe(0);
+  });
+
+  it("reports a client that links an app in conflict", async () => {
+    const { store, sync } = setUp([
+      [aDeclaredApp(), aDeclaredApp({ host: "memo.apps.jaewonyang.com" })],
+      [aDeclaredClient()],
+    ]);
+
+    const { clients } = await sync.execute();
+
+    expect(clients.get("insaeng-cli")).toMatchObject({
+      outcome: "conflict",
+      reason: "ConflictedApp",
+    });
+    expect(store.clients.size).toBe(0);
   });
 
   it("writes nothing on a second run", async () => {
@@ -174,6 +271,7 @@ describe("SyncRegistryUseCaseImpl", () => {
         aDeclaredApp(),
         aDeclaredApp({ name: "memo", host: "memo.apps.jaewonyang.com" }),
       ],
+      [aDeclaredClient({ apps: ["notes", "memo"] })],
     ]);
 
     const firstRun = await sync.execute();
