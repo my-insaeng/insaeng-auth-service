@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import { PostgresBetterAuthSource } from "../../../src/data/sources/better-auth/better-auth-source.js";
+import { PostgresPrincipalRolesSource } from "../../../src/data/sources/db/principal-roles-source.js";
+import { PostgresDbSource } from "../../../src/data/sources/db/db-source.js";
 import { NodePgMigrationSource } from "../../../src/data/sources/db/migration-source.js";
 import { BetterAuthUsersRepo } from "../../../src/data/users/users-repo.js";
 import { freshDatabase } from "../../support/fresh-database.js";
@@ -33,6 +35,9 @@ const source = new PostgresBetterAuthSource({
   googleClientId: "google-client-id",
   googleClientSecret: "google-client-secret",
   cookieDomain: "apps.example.test",
+  principalRoles: new PostgresPrincipalRolesSource(
+    new PostgresDbSource({ pool }),
+  ),
 });
 const { internalAdapter } = await source.auth.$context;
 const repo = new BetterAuthUsersRepo(source);

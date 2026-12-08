@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PostgresGrantsRepo } from "../src/data/grants/grants-repo.js";
 import { ProviderRegistryStoreRepo } from "../src/data/registry/registry-store-repo.js";
 import { PostgresBetterAuthSource } from "../src/data/sources/better-auth/better-auth-source.js";
+import { PostgresPrincipalRolesSource } from "../src/data/sources/db/principal-roles-source.js";
 import { PostgresDbSource } from "../src/data/sources/db/db-source.js";
 import { main } from "../src/main.js";
 import { BetterAuthFlow } from "./support/better-auth-flow.js";
@@ -121,6 +122,7 @@ async function sessionCookieWithNotesRole(): Promise<string> {
       googleClientId: env.GOOGLE_CLIENT_ID,
       googleClientSecret: env.GOOGLE_CLIENT_SECRET,
       cookieDomain: env.COOKIE_DOMAIN,
+      principalRoles: new PostgresPrincipalRolesSource(db),
     });
     await new ProviderRegistryStoreRepo(source, db).upsertApp({
       identity: notesIdentity,

@@ -18,6 +18,9 @@ import {
   type HttpAuthentication,
 } from "../../../../src/app/http/http-server.js";
 import { BetterAuthEndpointsRepo } from "../../../../src/data/auth-endpoints/auth-endpoints-repo.js";
+import { PostgresGrantsRepo } from "../../../../src/data/grants/grants-repo.js";
+import { ProviderRegistryStoreRepo } from "../../../../src/data/registry/registry-store-repo.js";
+import { PostgresDbSource } from "../../../../src/data/sources/db/db-source.js";
 import { BetterAuthUsersRepo } from "../../../../src/data/users/users-repo.js";
 import { PostgresBetterAuthSource } from "../../../../src/data/sources/better-auth/better-auth-source.js";
 import { ForwardAuthEndpointUseCaseImpl } from "../../../../src/domain/auth-endpoints/use-cases/forward-auth-endpoint-use-case.js";
@@ -25,9 +28,17 @@ import {
   BetterAuthFlow,
   flowBaseUrl,
   migratedBetterAuthSource,
+  migratedPool,
+  pkceAuthorization,
 } from "../../../support/better-auth-flow.js";
+import {
+  aClient,
+  anApp,
+  aServiceClient,
+} from "../../../support/registry/fake-repos.js";
 
-const source = await migratedBetterAuthSource();
+const pool = await migratedPool();
+const source = await migratedBetterAuthSource(pool);
 const flow = new BetterAuthFlow(source);
 const tokenEndpoint = `${flowBaseUrl}/api/auth/oauth2/token`;
 const cli = {
@@ -444,4 +455,100 @@ describe("AuthEndpointsRoute", () => {
       );
     },
   );
+});
+
+describe("AuthEndpointsRoute access-token roles", () => {
+  const db = new PostgresDbSource({ pool });
+  const notes = anApp({
+    identity: cli.resource,
+    roles: [
+      { name: "reader", description: "Reads notes" },
+      { name: "writer", description: "Writes notes" },
+    ],
+  });
+  const photos = anApp({
+    identity: "https://photos.apps.example.test",
+    name: "photos",
+    roles: [{ name: "viewer", description: "Views photos" }],
+  });
+
+  async function userTokenOn(userId: string, resource: string) {
+    const client = { ...cli, resource };
+    const { query, verifier } = pkceAuthorization(client);
+    const authorize = await getWith(
+      `/api/auth/oauth2/authorize?${query.toString()}`,
+      await flow.sessionHeaders(userId),
+    );
+    const location = new URL(authorize.headers.get("location") ?? "");
+    const response = await post("/api/auth/oauth2/token", {
+      grant_type: "authorization_code",
+      code: location.searchParams.get("code") ?? "",
+      redirect_uri: cli.redirectUri,
+      client_id: cli.clientId,
+      code_verifier: verifier,
+      resource,
+    });
+    const tokens = (await response.json()) as Record<string, string>;
+    return decodeJwt(tokens.access_token ?? "");
+  }
+
+  beforeAll(async () => {
+    const registry = new ProviderRegistryStoreRepo(source, db);
+    const jwk = { ...(await exportJWK(publicKey)), kid: service.kid };
+    await registry.upsertApp(notes);
+    await registry.upsertApp(photos);
+    await registry.upsertClient(
+      aClient({
+        id: cli.clientId,
+        redirectUris: [cli.redirectUri],
+        grantTypes: ["authorization_code", "refresh_token"],
+        apps: [notes.identity, photos.identity],
+      }),
+    );
+    await registry.upsertClient(
+      aServiceClient({
+        id: service.clientId,
+        jwks: [{ ...jwk, kty: "OKP", alg: "EdDSA", use: "sig" }],
+        grants: [{ app: notes.identity, roles: ["reader", "admin"] }],
+      }),
+    );
+  });
+
+  it("gives a user's tokens for two apps each app's roles", async () => {
+    const userId = await flow.createUser();
+    const grants = new PostgresGrantsRepo(db);
+    const subject = { kind: "user", id: userId } as const;
+    await grants.add({ subject, app: notes.identity, role: "writer" });
+    await grants.add({ subject, app: photos.identity, role: "viewer" });
+
+    const onNotes = await userTokenOn(userId, notes.identity);
+    const onPhotos = await userTokenOn(userId, photos.identity);
+
+    expect(onNotes.aud).toContain(notes.identity);
+    expect(onNotes).toMatchObject({
+      roles: ["writer"],
+      email: `${userId}@example.test`,
+      name: userId,
+    });
+    expect(onPhotos.aud).toContain(photos.identity);
+    expect(onPhotos.roles).toEqual(["viewer"]);
+  });
+
+  it("gives a client-credentials token the client's granted roles", async () => {
+    const response = await post("/api/auth/oauth2/token", {
+      grant_type: "client_credentials",
+      client_id: service.clientId,
+      client_assertion_type:
+        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+      client_assertion: await clientAssertion(),
+      resource: notes.identity,
+    });
+    const tokens = (await response.json()) as Record<string, string>;
+
+    expect(decodeJwt(tokens.access_token ?? "")).toMatchObject({
+      client_id: service.clientId,
+      aud: notes.identity,
+      roles: ["reader"],
+    });
+  });
 });

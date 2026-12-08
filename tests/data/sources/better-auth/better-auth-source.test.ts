@@ -13,6 +13,8 @@ import {
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PostgresBetterAuthSource } from "../../../../src/data/sources/better-auth/better-auth-source.js";
+import { PostgresPrincipalRolesSource } from "../../../../src/data/sources/db/principal-roles-source.js";
+import { PostgresDbSource } from "../../../../src/data/sources/db/db-source.js";
 import { NodePgMigrationSource } from "../../../../src/data/sources/db/migration-source.js";
 import { pkceAuthorization } from "../../../support/better-auth-flow.js";
 import { freshDatabase } from "../../../support/fresh-database.js";
@@ -48,7 +50,13 @@ const options = {
   cookieDomain: "apps.example.test",
 };
 
-const source = new PostgresBetterAuthSource({ ...options, pool: migratedPool });
+const source = new PostgresBetterAuthSource({
+  ...options,
+  pool: migratedPool,
+  principalRoles: new PostgresPrincipalRolesSource(
+    new PostgresDbSource({ pool: migratedPool }),
+  ),
+});
 const { defaultSystemUserId, requestedClientId } = PostgresBetterAuthSource;
 const context = await source.auth.$context;
 const tokenEndpoint = `${baseUrl}/api/auth/oauth2/token`;
@@ -548,6 +556,9 @@ describe("PostgresBetterAuthSource", () => {
     const unmigrated = new PostgresBetterAuthSource({
       ...options,
       pool: emptyPool,
+      principalRoles: new PostgresPrincipalRolesSource(
+        new PostgresDbSource({ pool: emptyPool }),
+      ),
     });
 
     await expect(unmigrated.getSession(new Headers())).rejects.toThrow(

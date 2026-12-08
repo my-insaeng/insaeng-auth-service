@@ -18,6 +18,7 @@ import {
   type JWSHeaderParameters,
 } from "jose";
 import type pg from "pg";
+import type { PrincipalRolesSource } from "../db/principal-roles-source.js";
 import {
   type ClientJwks,
   InsaengPluginSource,
@@ -41,7 +42,29 @@ export interface BetterAuthSourceOptions {
   googleClientId: string;
   googleClientSecret: string;
   cookieDomain: string;
+  principalRoles: PrincipalRolesSource;
   systemUserId?: string;
+}
+
+interface AccessTokenClaimsInput {
+  user?: { id: string } | null;
+  client: { clientId: string };
+  resources?: string[];
+}
+
+function principalAccessTokenClaims(principalRoles: PrincipalRolesSource) {
+  return async ({ user, client, resources }: AccessTokenClaimsInput) => {
+    const app = resources?.length === 1 ? resources[0] : undefined;
+    if (app === undefined) {
+      return {};
+    }
+    const granted = await principalRoles.rolesFor(
+      user
+        ? { subjectKind: "user", subjectId: user.id, app }
+        : { subjectKind: "client", subjectId: client.clientId, app },
+    );
+    return { ...granted };
+  };
 }
 
 function createBetterAuth(
@@ -132,6 +155,13 @@ function createBetterAuth(
         resourcePrivileges: isSystemUser,
         clientReference: () => registryClientReference,
         generateClientId: () => requestedClientId.getStore() ?? randomUUID(),
+        extensions: [
+          {
+            claims: {
+              accessToken: principalAccessTokenClaims(config.principalRoles),
+            },
+          },
+        ],
       }),
       oauthDeviceAuthorization(),
       new InsaengPluginSource({ systemUserId }),
