@@ -10,6 +10,7 @@ import {
   anApp,
   aServiceClient,
 } from "../../support/registry/fake-repos.js";
+import { describeRegistryStoreRepoContract } from "../../support/registry/registry-store-repo-contract.js";
 
 const pool = await migratedPool();
 const source = await migratedBetterAuthSource(pool);
@@ -18,6 +19,11 @@ const repo = new ProviderRegistryStoreRepo(
   new PostgresDbSource({ pool }),
 );
 
+const notes = anApp();
+const photos = anApp({
+  identity: "https://photos.apps.jaewonyang.com",
+  name: "photos",
+});
 const reader = { name: "reader", description: "Reads notes" };
 const writer = { name: "writer", description: "Writes notes" };
 
@@ -169,6 +175,11 @@ describe("ProviderRegistryStoreRepo apps", () => {
 });
 
 describe("ProviderRegistryStoreRepo clients", () => {
+  beforeEach(async () => {
+    await repo.upsertApp(notes);
+    await repo.upsertApp(photos);
+  });
+
   it("lists nothing when no client is stored", async () => {
     await expect(repo.listClients()).resolves.toEqual([]);
   });
@@ -209,6 +220,25 @@ describe("ProviderRegistryStoreRepo clients", () => {
 
     await expect(repo.listClients()).resolves.toEqual([updated]);
     await expect(storedRowId("insaeng-cli")).resolves.toBe(rowId);
+  });
+
+  it("skips consent for every client it creates or updates", async () => {
+    const skipConsent = async () => {
+      const { rows } = await pool.query<{ skipConsent: boolean }>(
+        `SELECT "skipConsent" FROM "oauthClient" ORDER BY "clientId"`,
+      );
+      return rows.map((row) => row.skipConsent);
+    };
+    await repo.upsertClient(aClient());
+    await repo.upsertClient(aServiceClient());
+    const created = await skipConsent();
+    await pool.query(`UPDATE "oauthClient" SET "skipConsent" = false`);
+
+    await repo.upsertClient(aClient());
+    await repo.upsertClient(aServiceClient());
+
+    expect(created).toEqual([true, true]);
+    await expect(skipConsent()).resolves.toEqual([true, true]);
   });
 
   it("lists an unchanged client identically after another upsert", async () => {
@@ -272,4 +302,49 @@ describe("ProviderRegistryStoreRepo clients", () => {
       repo.upsertClient(aServiceClient({ id: "insaeng-cli" })),
     ).rejects.toThrow("cannot change from public to service");
   });
+});
+
+describe("ProviderRegistryStoreRepo links", () => {
+  beforeEach(async () => {
+    await repo.upsertApp(notes);
+    await repo.upsertApp(photos);
+  });
+
+  it("links a client to the resources of its apps and grants", async () => {
+    await repo.upsertClient(
+      aServiceClient({
+        apps: [notes.identity],
+        grants: [{ app: photos.identity, roles: ["viewer"] }],
+      }),
+    );
+
+    await expect(source.listClientResources("notes-service")).resolves.toEqual(
+      expect.arrayContaining([notes.identity, photos.identity]),
+    );
+  });
+
+  it("relinks a client when its apps change", async () => {
+    await repo.upsertClient(aClient());
+
+    await repo.upsertClient(aClient({ apps: [photos.identity] }));
+
+    await expect(source.listClientResources("insaeng-cli")).resolves.toEqual([
+      photos.identity,
+    ]);
+  });
+
+  it("keeps a client's links while it is disabled", async () => {
+    await repo.upsertClient(aClient());
+
+    await repo.disableClient("insaeng-cli");
+
+    await expect(source.listClientResources("insaeng-cli")).resolves.toEqual([
+      notes.identity,
+    ]);
+  });
+});
+
+describeRegistryStoreRepoContract("ProviderRegistryStoreRepo", async () => {
+  await pool.query(`TRUNCATE "oauthResource", "oauthClient", app_role CASCADE`);
+  return repo;
 });

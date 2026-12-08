@@ -260,6 +260,9 @@ export interface BetterAuthSource {
     clientId: string,
     update: BetterAuthOAuthClientUpdate,
   ): Promise<void>;
+  listClientResources(clientId: string): Promise<string[]>;
+  linkClientResource(clientId: string, identifier: string): Promise<void>;
+  unlinkClientResource(clientId: string, identifier: string): Promise<void>;
 }
 
 type SystemSession = Awaited<
@@ -540,6 +543,35 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
     await this.auth.api.adminUpdateOAuthClient({
       headers: await this.systemSessionHeaders(),
       body: { client_id: clientId, update },
+    });
+  }
+
+  async listClientResources(clientId: string): Promise<string[]> {
+    const { adapter } = await this.auth.$context;
+    const links = await adapter.findMany<{ resourceId: string }>({
+      model: "oauthClientResource",
+      where: [{ field: "clientId", value: clientId }],
+    });
+    return links.map((link) => link.resourceId);
+  }
+
+  async linkClientResource(
+    clientId: string,
+    identifier: string,
+  ): Promise<void> {
+    await this.auth.api.adminLinkClientResource({
+      headers: await this.systemSessionHeaders(),
+      params: { identifier, client_id: clientId },
+    });
+  }
+
+  async unlinkClientResource(
+    clientId: string,
+    identifier: string,
+  ): Promise<void> {
+    await this.auth.api.adminUnlinkClientResource({
+      headers: await this.systemSessionHeaders(),
+      params: { identifier, client_id: clientId },
     });
   }
 }
