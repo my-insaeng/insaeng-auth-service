@@ -122,12 +122,23 @@ async function registerDeviceClient(): Promise<void> {
   );
 }
 
-async function requestDeviceCode(): Promise<Record<string, string>> {
-  const response = await post("/api/auth/device/code", {
-    client_id: deviceClientId,
-    scope: "openid offline_access",
-    resource: cli.resource,
-  });
+async function deviceCodeMintedByTheProvider(): Promise<
+  Record<string, string>
+> {
+  const response = await source.handler(
+    new Request(`${flowBaseUrl}/api/auth/device/code`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        origin: flowBaseUrl,
+      },
+      body: new URLSearchParams({
+        client_id: deviceClientId,
+        scope: "openid offline_access",
+        resource: cli.resource,
+      }),
+    }),
+  );
   return (await response.json()) as Record<string, string>;
 }
 
@@ -274,38 +285,35 @@ describe("AuthEndpointsRoute", () => {
     },
   );
 
-  it("issues tokens to a device a signed-in user approved", async () => {
-    const deviceCode = await requestDeviceCode();
-
-    const { claimed, decided } = await decideDevice(
-      "approve",
-      deviceCode.user_code ?? "",
-    );
-    const response = await pollDeviceToken(deviceCode.device_code ?? "");
-    const tokens = (await response.json()) as Record<string, string>;
-
-    expect(deviceCode.verification_uri).toBe(`${flowBaseUrl}/device`);
-    expect(claimed.status).toBe(200);
-    expect(decided.status).toBe(200);
-    expect(response.status).toBe(200);
-    expect(tokens.refresh_token).toEqual(expect.any(String));
-    const claims = decodeJwt(tokens.access_token ?? "");
-    expect(claims.client_id).toBe(deviceClientId);
-    expect(claims.aud).toContain(cli.resource);
-  });
-
-  it("refuses tokens to a device a signed-in user denied", async () => {
-    const deviceCode = await requestDeviceCode();
-
-    const { decided } = await decideDevice("deny", deviceCode.user_code ?? "");
-    const response = await pollDeviceToken(deviceCode.device_code ?? "");
-
-    expect(decided.status).toBe(200);
-    expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toMatchObject({
-      error: "access_denied",
+  it("refuses to start the device flow", async () => {
+    const response = await post("/api/auth/device/code", {
+      client_id: deviceClientId,
+      scope: "openid offline_access",
+      resource: cli.resource,
     });
+
+    expect(response.status).toBe(404);
   });
+
+  it.each(["approve", "deny"] as const)(
+    "refuses to %s a device, so its device code never issues tokens",
+    async (decision) => {
+      const deviceCode = await deviceCodeMintedByTheProvider();
+
+      const { claimed, decided } = await decideDevice(
+        decision,
+        deviceCode.user_code ?? "",
+      );
+      const response = await pollDeviceToken(deviceCode.device_code ?? "");
+
+      expect(claimed.status).toBe(404);
+      expect(decided.status).toBe(404);
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toMatchObject({
+        error: "authorization_pending",
+      });
+    },
+  );
 
   it("redirects an authorize request without a session to /login with the provider's signed query", async () => {
     const query = new URLSearchParams({
