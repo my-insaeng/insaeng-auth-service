@@ -19,7 +19,7 @@ export async function main(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<Service> {
   const config: AppConfig = new EnvAppConfig(env);
-  const { logger, app, close } = createDependencies(config);
+  const { logger, app, bootstrapAdmins, close } = createDependencies(config);
 
   try {
     await new NodePgMigrationSource({
@@ -27,6 +27,10 @@ export async function main(
       dir: migrationsDir,
       logger,
     }).run();
+    const { promoted } = await bootstrapAdmins.execute({
+      emails: config.bootstrapAdminEmails,
+    });
+    logger.info({ promoted }, "promoted bootstrap admins");
     const server = await new NodeHttpRunner(app, config.port).start();
     logger.info({ port: server.port }, "listening");
 
