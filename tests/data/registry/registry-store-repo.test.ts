@@ -5,7 +5,11 @@ import {
   migratedBetterAuthSource,
   migratedPool,
 } from "../../support/better-auth-flow.js";
-import { anApp } from "../../support/registry/fake-repos.js";
+import {
+  aClient,
+  anApp,
+  aServiceClient,
+} from "../../support/registry/fake-repos.js";
 
 const pool = await migratedPool();
 const source = await migratedBetterAuthSource(pool);
@@ -25,8 +29,16 @@ async function storedResourceId(identity: string): Promise<string> {
   return rows[0]?.id ?? "";
 }
 
+async function storedRowId(clientId: string): Promise<string> {
+  const { rows } = await pool.query<{ id: string }>(
+    `SELECT id FROM "oauthClient" WHERE "clientId" = $1`,
+    [clientId],
+  );
+  return rows[0]?.id ?? "";
+}
+
 beforeEach(async () => {
-  await pool.query(`TRUNCATE "oauthResource", app_role CASCADE`);
+  await pool.query(`TRUNCATE "oauthResource", "oauthClient", app_role CASCADE`);
 });
 
 describe("ProviderRegistryStoreRepo apps", () => {
@@ -153,5 +165,111 @@ describe("ProviderRegistryStoreRepo apps", () => {
     await expect(repo.listApps()).resolves.toEqual([
       { identity, name: "legacy", displayName: "", roles: [], enabled: true },
     ]);
+  });
+});
+
+describe("ProviderRegistryStoreRepo clients", () => {
+  it("lists nothing when no client is stored", async () => {
+    await expect(repo.listClients()).resolves.toEqual([]);
+  });
+
+  it("creates clients whose provider client_id is the client's id", async () => {
+    await repo.upsertClient(aServiceClient());
+    await repo.upsertClient(aClient());
+
+    await expect(repo.listClients()).resolves.toEqual([
+      aClient(),
+      aServiceClient(),
+    ]);
+    await expect(
+      source.findOAuthClients(["insaeng-cli", "notes-service"]),
+    ).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          clientId: "insaeng-cli",
+          tokenEndpointAuthMethod: "none",
+        }),
+        expect.objectContaining({
+          clientId: "notes-service",
+          tokenEndpointAuthMethod: "private_key_jwt",
+        }),
+      ]),
+    );
+  });
+
+  it("updates a client in place and keeps its provider row", async () => {
+    await repo.upsertClient(aClient());
+    const rowId = await storedRowId("insaeng-cli");
+    const updated = aClient({
+      grantTypes: ["authorization_code", "refresh_token"],
+      redirectUris: ["com.jaewonyang.insaeng:/callback"],
+    });
+
+    await repo.upsertClient(updated);
+
+    await expect(repo.listClients()).resolves.toEqual([updated]);
+    await expect(storedRowId("insaeng-cli")).resolves.toBe(rowId);
+  });
+
+  it("lists an unchanged client identically after another upsert", async () => {
+    const client = aServiceClient({
+      apps: ["https://photos.apps.jaewonyang.com"],
+      grants: [
+        {
+          app: "https://notes.apps.jaewonyang.com",
+          roles: ["writer", "reader"],
+        },
+        { app: "https://photos.apps.jaewonyang.com", roles: ["viewer"] },
+      ],
+    });
+    await repo.upsertClient(client);
+    const before = await repo.listClients();
+
+    await repo.upsertClient(client);
+
+    await expect(repo.listClients()).resolves.toEqual(before);
+    expect(before).toEqual([client]);
+  });
+
+  it("replaces a service client's keys in place", async () => {
+    await repo.upsertClient(aServiceClient());
+    const rowId = await storedRowId("notes-service");
+    const rotated = aServiceClient({
+      jwks: [{ kty: "OKP", kid: "key-2", crv: "Ed25519", x: "def" }],
+    });
+
+    await repo.upsertClient(rotated);
+
+    await expect(repo.listClients()).resolves.toEqual([rotated]);
+    await expect(storedRowId("notes-service")).resolves.toBe(rowId);
+  });
+
+  it("disables a client through the provider flag and re-enables it in place", async () => {
+    await repo.upsertClient(aServiceClient());
+    const rowId = await storedRowId("notes-service");
+
+    await repo.disableClient("notes-service");
+    const disabled = await repo.listClients();
+    const [provided] = await source.listRegistryOAuthClients();
+    await repo.upsertClient(aServiceClient());
+
+    expect(disabled).toEqual([aServiceClient({ enabled: false })]);
+    expect(provided?.disabled).toBe(true);
+    await expect(repo.listClients()).resolves.toEqual([aServiceClient()]);
+    await expect(storedRowId("notes-service")).resolves.toBe(rowId);
+  });
+
+  it("does nothing when disabling a missing client", async () => {
+    await repo.disableClient("missing");
+
+    await expect(repo.listClients()).resolves.toEqual([]);
+  });
+
+  it("refuses to change a client's type in place", async () => {
+    await repo.upsertClient(aClient());
+
+    await expect(
+      repo.upsertClient(aServiceClient({ id: "insaeng-cli" })),
+    ).rejects.toThrow("cannot change from public to service");
   });
 });

@@ -176,7 +176,21 @@ export interface BetterAuthRefreshToken {
 export interface BetterAuthOAuthClient {
   clientId: string;
   name?: string | null;
+  tokenEndpointAuthMethod?: string | null;
 }
+export interface BetterAuthRegistryOAuthClient extends BetterAuthOAuthClient {
+  redirectUris?: unknown;
+  grantTypes?: unknown;
+  jwks?: string | null;
+  disabled?: boolean | null;
+  metadata?: unknown;
+}
+export type BetterAuthOAuthClientRegistration = NonNullable<
+  Parameters<BetterAuth["api"]["adminCreateOAuthClient"]>[0]
+>["body"];
+export type BetterAuthOAuthClientUpdate = NonNullable<
+  Parameters<BetterAuth["api"]["adminUpdateOAuthClient"]>[0]
+>["body"]["update"];
 
 export interface BetterAuthOAuthResource {
   identifier: string;
@@ -237,6 +251,15 @@ export interface BetterAuthSource {
   updateOAuthResource(
     identifier: string,
     changes: BetterAuthOAuthResourceChanges,
+  ): Promise<void>;
+  listRegistryOAuthClients(): Promise<BetterAuthRegistryOAuthClient[]>;
+  createOAuthClient(
+    clientId: string,
+    registration: BetterAuthOAuthClientRegistration,
+  ): Promise<void>;
+  updateOAuthClient(
+    clientId: string,
+    update: BetterAuthOAuthClientUpdate,
   ): Promise<void>;
 }
 
@@ -524,5 +547,33 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
         }
       }
     })();
+  }
+
+  async listRegistryOAuthClients(): Promise<BetterAuthRegistryOAuthClient[]> {
+    const { adapter } = await this.auth.$context;
+    return adapter.findMany<BetterAuthRegistryOAuthClient>({
+      model: "oauthClient",
+      where: [{ field: "referenceId", value: registryClientReference }],
+    });
+  }
+
+  async createOAuthClient(
+    clientId: string,
+    registration: BetterAuthOAuthClientRegistration,
+  ): Promise<void> {
+    const headers = await this.systemSessionHeaders();
+    await requestedClientId.run(clientId, () =>
+      this.auth.api.adminCreateOAuthClient({ headers, body: registration }),
+    );
+  }
+
+  async updateOAuthClient(
+    clientId: string,
+    update: BetterAuthOAuthClientUpdate,
+  ): Promise<void> {
+    await this.auth.api.adminUpdateOAuthClient({
+      headers: await this.systemSessionHeaders(),
+      body: { client_id: clientId, update },
+    });
   }
 }
