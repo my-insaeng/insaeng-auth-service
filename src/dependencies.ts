@@ -5,6 +5,7 @@ import pg from "pg";
 import pino from "pino";
 import type { Logger } from "pino";
 import type { AppConfig } from "./app/app-config.js";
+import { AuthEndpointsRoute } from "./app/http/auth-endpoints/auth-endpoints-route.js";
 import { DevicesRoute } from "./app/http/devices/devices-route.js";
 import { HealthRoute } from "./app/http/health/health-route.js";
 import { AdminUsersRoute } from "./app/http/admin/admin-users-route.js";
@@ -15,6 +16,7 @@ import { SessionAuthenticationMiddleware } from "./app/http/session-authenticati
 import { SessionRoute } from "./app/http/sessions/session-route.js";
 import { SignInRoute } from "./app/http/sign-in/sign-in-route.js";
 import { TokensRoute } from "./app/http/tokens/tokens-route.js";
+import { BetterAuthEndpointsRepo } from "./data/auth-endpoints/auth-endpoints-repo.js";
 import { BetterAuthDevicesRepo } from "./data/devices/devices-repo.js";
 import { BetterAuthSessionsRepo } from "./data/sessions/sessions-repo.js";
 import { BetterAuthSignInRepo } from "./data/sign-in/sign-in-repo.js";
@@ -22,6 +24,7 @@ import { BetterAuthTokensRepo } from "./data/tokens/tokens-repo.js";
 import { BetterAuthUsersRepo } from "./data/users/users-repo.js";
 import { PostgresBetterAuthSource } from "./data/sources/better-auth/better-auth-source.js";
 import { PostgresDbSource } from "./data/sources/db/db-source.js";
+import { ForwardAuthEndpointUseCaseImpl } from "./domain/auth-endpoints/use-cases/forward-auth-endpoint-use-case.js";
 import { ListDevicesUseCaseImpl } from "./domain/devices/use-cases/list-devices-use-case.js";
 import { RevokeDeviceUseCaseImpl } from "./domain/devices/use-cases/revoke-device-use-case.js";
 import { GetCurrentSessionUseCaseImpl } from "./domain/sessions/use-cases/get-current-session-use-case.js";
@@ -68,6 +71,7 @@ export function createDependencies(config: AppConfig): Dependencies {
   const sessionsRepo = new BetterAuthSessionsRepo(betterAuth);
   const tokensRepo = new BetterAuthTokensRepo(betterAuth);
   const devicesRepo = new BetterAuthDevicesRepo(betterAuth);
+  const authEndpointsRepo = new BetterAuthEndpointsRepo(betterAuth);
   const { authRepo } = createAuthData({
     keys: (header, token) => betterAuth.getVerificationKey(header, token),
     issuer: config.baseUrl,
@@ -97,6 +101,9 @@ export function createDependencies(config: AppConfig): Dependencies {
   const banUser = new BanUserUseCaseImpl(usersRepo, assertCan);
   const listDevices = new ListDevicesUseCaseImpl(devicesRepo, assertCan);
   const revokeDevice = new RevokeDeviceUseCaseImpl(devicesRepo, assertCan);
+  const forwardAuthEndpoint = new ForwardAuthEndpointUseCaseImpl(
+    authEndpointsRepo,
+  );
 
   // App
   const server: HttpServer = new HonoHttpServer({
@@ -108,6 +115,7 @@ export function createDependencies(config: AppConfig): Dependencies {
       new LoginRoute(startSignIn),
       new SessionRoute(getCurrentSession),
       new TokensRoute(getJwks, issueAccessToken),
+      new AuthEndpointsRoute(forwardAuthEndpoint),
     ],
     routes: [
       new AdminUsersRoute(listUsers, banUser),
