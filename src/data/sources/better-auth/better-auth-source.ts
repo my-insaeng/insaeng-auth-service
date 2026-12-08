@@ -86,6 +86,7 @@ function createBetterAuth(config: BetterAuthSourceOptions) {
           gracePeriod: 30 * secondsPerDay,
         },
         jwt: { issuer: config.baseUrl },
+        disableSettingJwtHeader: true,
       }),
       oauthProvider({
         loginPage: "/login",
@@ -127,6 +128,10 @@ export interface BetterAuthSocialSignIn {
   callbackURL: string;
   errorCallbackURL: string;
 }
+export interface BetterAuthSessionWithCookies {
+  session: BetterAuthSession | null;
+  setCookies: string[];
+}
 export interface BetterAuthRedirect {
   url: string;
   setCookies: string[];
@@ -136,6 +141,9 @@ export interface BetterAuthSource {
   handler(request: Request): Promise<Response>;
   signInSocial(signIn: BetterAuthSocialSignIn): Promise<BetterAuthRedirect>;
   getSession(headers: Headers): Promise<BetterAuthSession | null>;
+  getSessionWithCookies(
+    headers: Headers,
+  ): Promise<BetterAuthSessionWithCookies>;
   getJwks(): Promise<BetterAuthJwks>;
   findUserByEmail(email: string): Promise<BetterAuthUser | null>;
   findUserById(id: string): Promise<BetterAuthUser | null>;
@@ -182,6 +190,14 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
 
   getSession(headers: Headers): Promise<BetterAuthSession | null> {
     return this.auth.api.getSession({ headers });
+  }
+
+  async getSessionWithCookies(
+    headers: Headers,
+  ): Promise<BetterAuthSessionWithCookies> {
+    const { headers: responseHeaders, response } =
+      await this.auth.api.getSession({ headers, returnHeaders: true });
+    return { session: response, setCookies: responseHeaders.getSetCookie() };
   }
 
   getJwks(): Promise<BetterAuthJwks> {

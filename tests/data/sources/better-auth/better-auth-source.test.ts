@@ -259,6 +259,20 @@ describe("PostgresBetterAuthSource", () => {
     await expect(source.getSession(new Headers())).resolves.toBeNull();
   });
 
+  it("gets a session with its cookies but no set-auth-jwt header", async () => {
+    await createUser("session-reader");
+    const headers = await sessionHeaders("session-reader");
+
+    const { session, setCookies } = await source.getSessionWithCookies(headers);
+    const response = await source.handler(
+      new Request(`${baseUrl}/api/auth/get-session`, { headers }),
+    );
+
+    expect(session?.user.id).toBe("session-reader");
+    expect(setCookies).toEqual([]);
+    expect(response.headers.get("set-auth-jwt")).toBeNull();
+  });
+
   it("serves a JWKS from the migrated jwks table", async () => {
     const jwks = await source.getJwks();
 

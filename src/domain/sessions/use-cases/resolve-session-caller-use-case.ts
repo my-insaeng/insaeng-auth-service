@@ -1,5 +1,10 @@
 import type { Principal } from "@insaeng/auth/domain";
-import { ADMIN_ROLE, type Session } from "../session-entity.js";
+import {
+  ADMIN_ROLE,
+  hasAdminRole,
+  isBanActive,
+  type Session,
+} from "../session-entity.js";
 import type { SessionsRepo } from "../sessions-repo.js";
 
 export interface ResolveSessionCallerUseCase {
@@ -15,20 +20,22 @@ export class ResolveSessionCallerUseCaseImpl implements ResolveSessionCallerUseC
   async execute(
     cookieHeader: string | undefined,
   ): Promise<Principal | undefined> {
-    const session = await this.repo.findByCookieHeader(cookieHeader);
-    if (session === undefined || !this.isLive(session)) {
+    const { current } = await this.repo.findByCookieHeader(cookieHeader);
+    if (current === null || !this.isLive(current)) {
       return undefined;
     }
+    const { user } = current;
     return {
       kind: "user",
-      id: session.userId,
-      roles: session.isAdmin ? [ADMIN_ROLE] : [],
-      email: session.email,
-      name: session.name,
+      id: user.id,
+      roles: hasAdminRole(user) ? [ADMIN_ROLE] : [],
+      email: user.email,
+      name: user.name,
     };
   }
 
-  private isLive(session: Session): boolean {
-    return !session.isBanned && session.expiresAt > this.now();
+  private isLive({ session, user }: Session): boolean {
+    const now = this.now();
+    return !isBanActive(user, now) && session.expiresAt > now;
   }
 }
