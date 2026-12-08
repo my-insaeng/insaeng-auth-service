@@ -40,6 +40,7 @@ const dayInMs = 24 * 60 * 60 * 1000;
 
 interface SignedInUser {
   userId: string;
+  sessionToken: string;
   cookieHeader: string;
   expiresAt: Date;
 }
@@ -63,6 +64,7 @@ async function signIn(
   const value = encodeURIComponent(`${session.token}.${signature}`);
   return {
     userId: user.id,
+    sessionToken: session.token,
     cookieHeader: `${context.authCookies.sessionToken.name}=${value}`,
     expiresAt: session.expiresAt,
   };
@@ -144,4 +146,68 @@ describe("BetterAuthSessionsRepo", () => {
 
     await expect(repo.findByCookieHeader(forged)).resolves.toBeUndefined();
   });
+
+  it("finds the current session in better-auth's shape without its token", async () => {
+    const signedIn = await signIn("current@example.test", {
+      role: "admin",
+    });
+
+    const { current, setCookies } = await repo.findCurrent(
+      signedIn.cookieHeader,
+    );
+
+    expect(current).toMatchObject({
+      session: {
+        userId: signedIn.userId,
+        expiresAt: signedIn.expiresAt,
+        ipAddress: "",
+        userAgent: "",
+        impersonatedBy: null,
+      },
+      user: {
+        id: signedIn.userId,
+        email: "current@example.test",
+        name: "Name of current@example.test",
+        image: null,
+        emailVerified: true,
+        role: "admin",
+        banned: false,
+        banReason: null,
+        banExpires: null,
+      },
+    });
+    expect(current?.session).not.toHaveProperty("token");
+    expect(setCookies).toEqual([]);
+  });
+
+  it("refreshes the session cookie once a day has passed", async () => {
+    const signedIn = await signIn("returning@example.test");
+    const context = await source.auth.$context;
+    await context.internalAdapter.updateSession(signedIn.sessionToken, {
+      expiresAt: new Date(Date.now() + 6 * dayInMs - 60_000),
+    });
+
+    const { current, setCookies } = await repo.findCurrent(
+      signedIn.cookieHeader,
+    );
+
+    expect(current?.session.expiresAt.getTime()).toBeGreaterThan(
+      Date.now() + 6 * dayInMs,
+    );
+    expect(setCookies).toEqual([
+      expect.stringMatching(
+        /^__Secure-better-auth\.session_token=.+; Max-Age=604800; Domain=apps\.example\.test; Path=\/; HttpOnly; Secure; SameSite=Lax$/,
+      ),
+    ]);
+  });
+
+  it.each([undefined, ""])(
+    "finds no current session for the cookie header %j",
+    async (cookieHeader) => {
+      await expect(repo.findCurrent(cookieHeader)).resolves.toEqual({
+        current: null,
+        setCookies: [],
+      });
+    },
+  );
 });

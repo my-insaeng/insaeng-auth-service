@@ -1,4 +1,7 @@
-import type { Session } from "../../../src/domain/sessions/session-entity.js";
+import type {
+  CurrentSessionLookup,
+  Session,
+} from "../../../src/domain/sessions/session-entity.js";
 import type { SessionsRepo } from "../../../src/domain/sessions/sessions-repo.js";
 
 export function aSession(overrides: Partial<Session> = {}): Session {
@@ -15,6 +18,7 @@ export function aSession(overrides: Partial<Session> = {}): Session {
 
 export class FakeSessionsRepo implements SessionsRepo {
   readonly sessionsByCookieHeader = new Map<string, Session>();
+  readonly lookupsByCookieHeader = new Map<string, CurrentSessionLookup>();
 
   constructor(seed: Record<string, Session> = {}) {
     for (const [cookieHeader, session] of Object.entries(seed)) {
@@ -30,5 +34,13 @@ export class FakeSessionsRepo implements SessionsRepo {
         ? undefined
         : this.sessionsByCookieHeader.get(cookieHeader),
     );
+  }
+
+  findCurrent(cookieHeader: string | undefined): Promise<CurrentSessionLookup> {
+    const lookup =
+      cookieHeader === undefined
+        ? undefined
+        : this.lookupsByCookieHeader.get(cookieHeader);
+    return Promise.resolve(lookup ?? { current: null, setCookies: [] });
   }
 }
