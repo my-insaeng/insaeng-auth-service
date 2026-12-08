@@ -43,3 +43,15 @@ export function hasAdminRole(user: SessionUser): boolean {
 export function isBanActive(user: SessionUser, now: Date): boolean {
   return user.banned && (user.banExpires === null || user.banExpires > now);
 }
+
+export type SessionStanding = "live" | "expired" | "banned";
+
+export function sessionStanding(
+  { session, user }: Session,
+  now: Date,
+): SessionStanding {
+  if (isBanActive(user, now)) {
+    return "banned";
+  }
+  return session.expiresAt > now ? "live" : "expired";
+}
