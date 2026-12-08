@@ -136,10 +136,16 @@ export interface BetterAuthRedirect {
   url: string;
   setCookies: string[];
 }
+export interface BetterAuthOAuthCallback {
+  providerId: "google";
+  query: Record<string, string | undefined>;
+  headers: Headers;
+}
 
 export interface BetterAuthSource {
   handler(request: Request): Promise<Response>;
   signInSocial(signIn: BetterAuthSocialSignIn): Promise<BetterAuthRedirect>;
+  callbackOAuth(callback: BetterAuthOAuthCallback): Promise<BetterAuthRedirect>;
   getSession(headers: Headers): Promise<BetterAuthSession | null>;
   getSessionWithCookies(
     headers: Headers,
@@ -186,6 +192,27 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
       throw new Error(`better-auth gave no sign-in URL for ${signIn.provider}`);
     }
     return { url: response.url, setCookies: headers.getSetCookie() };
+  }
+
+  async callbackOAuth({
+    providerId,
+    query,
+    headers,
+  }: BetterAuthOAuthCallback): Promise<BetterAuthRedirect> {
+    const response = await this.auth.api.callbackOAuth({
+      method: "GET",
+      params: { id: providerId },
+      query,
+      headers,
+      asResponse: true,
+    });
+    const url = response.headers.get("location");
+    if (url === null) {
+      throw new Error(
+        `better-auth answered the ${providerId} callback with ${String(response.status)} and no redirect`,
+      );
+    }
+    return { url, setCookies: response.headers.getSetCookie() };
   }
 
   getSession(headers: Headers): Promise<BetterAuthSession | null> {
