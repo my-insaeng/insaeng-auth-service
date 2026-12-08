@@ -29,11 +29,11 @@ export class AuthEndpointsRoute implements HttpRoute {
       app.openAPIRegistry.registerPath({
         method: method === "GET" ? "get" : "post",
         path,
-        tags: ["oauth"],
-        summary: `The OAuth provider's ${path} endpoint`,
+        tags: ["auth-endpoints"],
+        summary: `Forward ${method} ${path} to the auth provider`,
         responses: {
           default: {
-            description: "The OAuth provider's response, passed through as is",
+            description: "The auth provider's response, passed through as is",
           },
         },
       });
