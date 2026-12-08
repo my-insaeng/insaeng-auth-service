@@ -215,6 +215,28 @@ describe("main", () => {
     await service.stop();
   });
 
+  it.each(["oauth-authorization-server", "openid-configuration"])(
+    "serves the %s metadata at the host root with only served endpoints",
+    async (document) => {
+      const service = await main(env);
+
+      const response = await fetch(
+        `http://localhost:${String(service.port)}/.well-known/${document}`,
+      );
+
+      expect(response.status).toBe(200);
+      const metadata = (await response.json()) as Record<string, unknown>;
+      expect(metadata).toMatchObject({
+        issuer: env.BASE_URL,
+        token_endpoint: `${env.BASE_URL}/api/auth/oauth2/token`,
+        jwks_uri: `${env.BASE_URL}/api/auth/jwks`,
+      });
+      expect(metadata).not.toHaveProperty("introspection_endpoint");
+      expect(metadata).not.toHaveProperty("end_session_endpoint");
+      await service.stop();
+    },
+  );
+
   it("answers a token request without a session cookie with 401", async () => {
     const service = await main(env);
 
