@@ -58,7 +58,31 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
+
+async function writeKubeConfig(currentContext?: string): Promise<string> {
+  const file = join(await mkdtemp(join(tmpdir(), "kubeconfig-")), "config");
+  await writeFile(
+    file,
+    JSON.stringify({
+      apiVersion: "v1",
+      kind: "Config",
+      clusters: [
+        {
+          name: "local",
+          cluster: { server: serverUrl, "insecure-skip-tls-verify": true },
+        },
+      ],
+      users: [{ name: "local", user: { token: "local-token" } }],
+      contexts: [
+        { name: "local", context: { cluster: "local", user: "local" } },
+      ],
+      ...(currentContext && { "current-context": currentContext }),
+    }),
+  );
+  return file;
+}
 
 function stubKubeConfig(): KubeConfig {
   const kubeConfig = new KubeConfig();
@@ -172,27 +196,7 @@ describe("ClientNodeKubernetesSource", () => {
   });
 
   it("loads the default kubeconfig outside a cluster", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "kubeconfig-"));
-    const file = join(dir, "config");
-    await writeFile(
-      file,
-      JSON.stringify({
-        apiVersion: "v1",
-        kind: "Config",
-        clusters: [
-          {
-            name: "local",
-            cluster: { server: serverUrl, "insecure-skip-tls-verify": true },
-          },
-        ],
-        users: [{ name: "local", user: { token: "local-token" } }],
-        contexts: [
-          { name: "local", context: { cluster: "local", user: "local" } },
-        ],
-        "current-context": "local",
-      }),
-    );
-    vi.stubEnv("KUBECONFIG", file);
+    vi.stubEnv("KUBECONFIG", await writeKubeConfig("local"));
     vi.stubEnv("KUBERNETES_SERVICE_HOST", "");
     responses.set(`GET ${apiPath}/apps`, { items: [] });
 
@@ -200,5 +204,29 @@ describe("ClientNodeKubernetesSource", () => {
       [],
     );
     expect(requests).toMatchObject([{ authorization: "Bearer local-token" }]);
+  });
+
+  it("reads no kubeconfig until the first call", async () => {
+    vi.stubEnv("KUBECONFIG", await writeKubeConfig());
+    vi.stubEnv("KUBERNETES_SERVICE_HOST", "");
+    const loadFromDefault = vi.spyOn(KubeConfig.prototype, "loadFromDefault");
+
+    const lazySource = new ClientNodeKubernetesSource();
+
+    expect(loadFromDefault).not.toHaveBeenCalled();
+    await expect(lazySource.listApps()).rejects.toThrow("No active cluster!");
+    expect(loadFromDefault).toHaveBeenCalledOnce();
+  });
+
+  it("loads the kubeconfig again on the next call after a failed load", async () => {
+    vi.stubEnv("KUBECONFIG", await writeKubeConfig());
+    vi.stubEnv("KUBERNETES_SERVICE_HOST", "");
+    responses.set(`GET ${apiPath}/clients`, { items: [] });
+    const lazySource = new ClientNodeKubernetesSource();
+    await expect(lazySource.listClients()).rejects.toThrow();
+
+    vi.stubEnv("KUBECONFIG", await writeKubeConfig("local"));
+
+    await expect(lazySource.listClients()).resolves.toEqual([]);
   });
 });
