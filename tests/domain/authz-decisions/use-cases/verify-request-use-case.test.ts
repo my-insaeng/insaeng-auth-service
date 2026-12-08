@@ -81,7 +81,7 @@ describe("VerifyRequestUseCaseImpl", () => {
 
     await expect(
       verify({ method: "POST", authorizationHeader: "bearer  t-1 " }),
-    ).resolves.toEqual({ verdict: "pass", authorization: "bearer  t-1 " });
+    ).resolves.toEqual({ outcome: "pass", authorization: "bearer  t-1 " });
   });
 
   it("does not pass an allowed session yet", async () => {
@@ -101,7 +101,7 @@ describe("VerifyRequestUseCaseImpl", () => {
       const { verify } = buildVerifyRequest(denial(reason));
 
       await expect(verify({ acceptHeader: htmlAccept })).resolves.toEqual({
-        verdict: "redirect",
+        outcome: "redirect",
         location:
           "https://auth.apps.jaewonyang.com/login?redirect=https%3A%2F%2Fnotes.apps.jaewonyang.com%2Fnotes%3Fid%3D1",
       });
@@ -117,20 +117,20 @@ describe("VerifyRequestUseCaseImpl", () => {
         originalUrl: "https://evil.example.com/",
       }),
     ).resolves.toEqual({
-      verdict: "redirect",
+      outcome: "redirect",
       location:
         "https://auth.apps.jaewonyang.com/login?redirect=https%3A%2F%2Fauth.apps.jaewonyang.com",
     });
   });
 
   it.each(["no_credentials", "no_live_session"] as const)(
-    "rejects a non-HTML request with %s as 401",
+    "denies a non-HTML request with %s as 401",
     async (reason) => {
       const { verify } = buildVerifyRequest(denial(reason));
 
       await expect(
         verify({ acceptHeader: "application/json" }),
-      ).resolves.toEqual({ verdict: "reject", status: 401, reason });
+      ).resolves.toEqual({ outcome: "deny", status: 401, reason });
     },
   );
 
@@ -140,12 +140,12 @@ describe("VerifyRequestUseCaseImpl", () => {
     { reason: "banned", status: 403 },
     { reason: "no_role", status: 403 },
   ] as const)(
-    "rejects $reason as $status even for HTML",
+    "denies $reason as $status even for HTML",
     async ({ reason, status }) => {
       const { verify } = buildVerifyRequest(denial(reason));
 
       await expect(verify({ acceptHeader: htmlAccept })).resolves.toEqual({
-        verdict: "reject",
+        outcome: "deny",
         status,
         reason,
       });

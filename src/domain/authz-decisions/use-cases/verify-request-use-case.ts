@@ -8,9 +8,9 @@ import {
 } from "../authz-decision-entity.js";
 import {
   acceptsHtml,
-  type RequestRejectionReason,
-  type RequestVerdict,
-} from "../request-verdict-entity.js";
+  type RequestDenialReason,
+  type RequestDecision,
+} from "../request-decision-entity.js";
 import type { DecideAuthzUseCase } from "./decide-authz-use-case.js";
 
 export interface VerifyRequestInput {
@@ -30,7 +30,7 @@ export interface LoginRedirect {
 }
 
 export interface VerifyRequestUseCase {
-  execute(input: VerifyRequestInput): Promise<RequestVerdict>;
+  execute(input: VerifyRequestInput): Promise<RequestDecision>;
 }
 
 export class VerifyRequestUseCaseImpl implements VerifyRequestUseCase {
@@ -39,35 +39,35 @@ export class VerifyRequestUseCaseImpl implements VerifyRequestUseCase {
     private readonly loginRedirect: LoginRedirect,
   ) {}
 
-  async execute(input: VerifyRequestInput): Promise<RequestVerdict> {
+  async execute(input: VerifyRequestInput): Promise<RequestDecision> {
     const decision = await this.decideAuthz.execute(input);
     if (decision.outcome === "deny") {
-      return this.deny(decision.reason, input);
+      return this.denialDecision(decision.reason, input);
     }
     if (decision.credential === "session") {
       throw new Error("Session pass-through is not supported yet");
     }
     return isPresentHeader(input.authorizationHeader)
       ? pass(input.authorizationHeader)
-      : reject(401, "invalid_bearer");
+      : deny(401, "invalid_bearer");
   }
 
-  private deny(
+  private denialDecision(
     reason: AuthzDenialReason,
     { acceptHeader, originalUrl }: VerifyRequestInput,
-  ): RequestVerdict {
+  ): RequestDecision {
     switch (reason) {
       case "no_credentials":
       case "no_live_session":
         return acceptsHtml(acceptHeader)
-          ? { verdict: "redirect", location: this.loginLocation(originalUrl) }
-          : reject(401, reason);
+          ? { outcome: "redirect", location: this.loginLocation(originalUrl) }
+          : deny(401, reason);
       case "invalid_bearer":
-        return reject(401, reason);
+        return deny(401, reason);
       case "unknown_app":
       case "banned":
       case "no_role":
-        return reject(403, reason);
+        return deny(403, reason);
     }
   }
 
@@ -82,13 +82,10 @@ export class VerifyRequestUseCaseImpl implements VerifyRequestUseCase {
   }
 }
 
-function pass(authorization: string): RequestVerdict {
-  return { verdict: "pass", authorization };
+function pass(authorization: string): RequestDecision {
+  return { outcome: "pass", authorization };
 }
 
-function reject(
-  status: 401 | 403,
-  reason: RequestRejectionReason,
-): RequestVerdict {
-  return { verdict: "reject", status, reason };
+function deny(status: 401 | 403, reason: RequestDenialReason): RequestDecision {
+  return { outcome: "deny", status, reason };
 }
