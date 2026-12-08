@@ -20,9 +20,16 @@ export async function main(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<Service> {
   const config: AppConfig = new EnvAppConfig(env);
-  const { logger, app, bootstrapAdmins, promoteSignedUpAdminsJob, close } =
-    createDependencies(config);
+  const {
+    logger,
+    app,
+    bootstrapAdmins,
+    promoteSignedUpAdminsJob,
+    registrySyncJob,
+    close,
+  } = createDependencies(config);
   let promotingSignedUpAdmins: RunningJob | undefined;
+  let syncingRegistry: RunningJob | undefined;
 
   try {
     await new NodePgMigrationSource({
@@ -35,6 +42,7 @@ export async function main(
     });
     logger.info({ promoted }, "promoted bootstrap admins");
     promotingSignedUpAdmins = promoteSignedUpAdminsJob.start();
+    syncingRegistry = registrySyncJob.start();
     const server = await new NodeHttpRunner(app, config.port).start();
     logger.info({ port: server.port }, "listening");
 
@@ -43,12 +51,14 @@ export async function main(
       stop: async () => {
         await server.stop();
         await promotingSignedUpAdmins?.stop();
+        await syncingRegistry?.stop();
         await close();
         logger.info("stopped");
       },
     };
   } catch (error) {
     await promotingSignedUpAdmins?.stop();
+    await syncingRegistry?.stop();
     await close();
     throw error;
   }

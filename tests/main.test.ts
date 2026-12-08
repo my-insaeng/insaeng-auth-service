@@ -20,6 +20,7 @@ const env = {
   COOKIE_DOMAIN: "apps.insaeng.test",
   PORT: "0",
   LOG_LEVEL: "silent",
+  REGISTRY_SYNC_INTERVAL_SECONDS: "0",
 };
 
 async function terminateOtherConnections(url: string): Promise<void> {
