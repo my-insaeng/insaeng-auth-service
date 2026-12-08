@@ -20,6 +20,7 @@ export const authEndpoints: readonly AuthEndpoint[] = [
   { method: "GET", path: "/api/auth/get-session" },
   { method: "GET", path: "/api/auth/jwks" },
   { method: "GET", path: "/api/auth/token" },
+  { method: "GET", path: "/api/auth/insaeng/consent-required" },
 ];
 
 export function findAuthEndpoint(
@@ -48,6 +49,15 @@ export type DiscoveryDocument =
 export type DiscoveryMetadata = Readonly<Record<string, unknown>>;
 
 const ADVERTISED_LOCATION_KEY = /^(?:\w+_endpoint|jwks_uri)$/;
+const ENDPOINT_AUTH_KEY = /^(\w+_endpoint)_auth_/;
+const ENDPOINT_AUTH_METHODS_KEY_SUFFIX = "_endpoint_auth_methods_supported";
+const UNOFFERED_FEATURE_KEYS: ReadonlySet<string> = new Set([
+  "backchannel_logout_supported",
+  "backchannel_logout_session_supported",
+  "dpop_signing_alg_values_supported",
+]);
+const SUPPORTED_PROMPTS: readonly unknown[] = ["login", "none"];
+const SUPPORTED_CLIENT_AUTH_METHODS = ["none", "private_key_jwt"];
 
 function isServedLocation(location: unknown): boolean {
   if (typeof location !== "string" || !URL.canParse(location)) {
@@ -57,13 +67,36 @@ function isServedLocation(location: unknown): boolean {
   return authEndpoints.some((endpoint) => endpoint.path === pathname);
 }
 
+function isOffered(key: string, metadata: DiscoveryMetadata): boolean {
+  if (UNOFFERED_FEATURE_KEYS.has(key)) {
+    return false;
+  }
+  if (ADVERTISED_LOCATION_KEY.test(key)) {
+    return isServedLocation(metadata[key]);
+  }
+  const authenticatedEndpoint = ENDPOINT_AUTH_KEY.exec(key)?.[1];
+  return (
+    authenticatedEndpoint === undefined ||
+    isServedLocation(metadata[authenticatedEndpoint])
+  );
+}
+
+function offeredValue(key: string, value: unknown): unknown {
+  if (key === "prompt_values_supported" && Array.isArray(value)) {
+    return value.filter((prompt) => SUPPORTED_PROMPTS.includes(prompt));
+  }
+  if (key.endsWith(ENDPOINT_AUTH_METHODS_KEY_SUFFIX)) {
+    return SUPPORTED_CLIENT_AUTH_METHODS;
+  }
+  return value;
+}
+
 export function servedDiscoveryMetadata(
   metadata: DiscoveryMetadata,
 ): DiscoveryMetadata {
   return Object.fromEntries(
-    Object.entries(metadata).filter(
-      ([key, value]) =>
-        !ADVERTISED_LOCATION_KEY.test(key) || isServedLocation(value),
-    ),
+    Object.entries(metadata)
+      .filter(([key]) => isOffered(key, metadata))
+      .map(([key, value]) => [key, offeredValue(key, value)]),
   );
 }

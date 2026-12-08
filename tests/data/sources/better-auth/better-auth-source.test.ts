@@ -398,6 +398,54 @@ describe("PostgresBetterAuthSource", () => {
     expect((claims.exp ?? 0) - (claims.iat ?? 0)).toBe(300);
   });
 
+  it("refuses prompt=consent with consent_required at the client's redirect URI", async () => {
+    const browserHeaders = await sessionHeaders(personId);
+    const { query } = pkceAuthorization({
+      clientId: cliClientId,
+      redirectUri: cliRedirectUri,
+      resource: notesResource,
+    });
+    query.set("prompt", "consent");
+    const authorize = await source.handler(
+      new Request(`${baseUrl}/api/auth/oauth2/authorize?${query.toString()}`, {
+        headers: browserHeaders,
+        redirect: "manual",
+      }),
+    );
+
+    const consentPage = await source.handler(
+      new Request(new URL(authorize.headers.get("location") ?? "", baseUrl), {
+        headers: browserHeaders,
+        redirect: "manual",
+      }),
+    );
+    const location = new URL(consentPage.headers.get("location") ?? "");
+
+    expect(consentPage.status).toBe(302);
+    expect(`${location.origin}${location.pathname}`).toBe(cliRedirectUri);
+    expect(Object.fromEntries(location.searchParams)).toEqual({
+      error: "consent_required",
+      error_description: "consent is not offered; omit prompt=consent",
+      state: "state",
+      iss: baseUrl,
+    });
+  });
+
+  it("refuses a tampered consent query without redirecting", async () => {
+    const signed = await signedLoginQuery();
+    signed.set("redirect_uri", "https://attacker.example.test/callback");
+
+    const consentPage = await source.handler(
+      new Request(
+        `${baseUrl}/api/auth/insaeng/consent-required?${signed.toString()}`,
+        { redirect: "manual" },
+      ),
+    );
+
+    expect(consentPage.status).toBe(400);
+    expect(consentPage.headers.get("location")).toBeNull();
+  });
+
   it("refuses a banned user's refresh token", async () => {
     const userId = await createPerson();
     const { refreshToken } = await refreshTokenFor(userId);

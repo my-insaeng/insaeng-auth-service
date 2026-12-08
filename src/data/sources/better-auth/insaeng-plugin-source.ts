@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import { validatePublicClientJwks } from "@better-auth/oauth-provider/internal";
 import type { AuthContext, BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthEndpoint } from "better-auth/api";
@@ -27,14 +28,61 @@ export type SignedAccessTokenClaims = z.infer<typeof accessTokenClaimsSchema>;
 
 export interface InsaengPluginOptions {
   systemUserId: string;
+  issuer: string;
+}
+
+async function consentRefusalUrl(
+  signedQuery: string,
+  secret: string,
+  issuer: string,
+): Promise<URL> {
+  const query = new URLSearchParams(signedQuery);
+  const redirectUri = query.get("redirect_uri");
+  if (
+    redirectUri === null ||
+    !URL.canParse(redirectUri) ||
+    !(await verifyOAuthQueryParams(signedQuery, secret))
+  ) {
+    throw new APIError("BAD_REQUEST", {
+      error: "invalid_request",
+      error_description:
+        "the signed authorization query is tampered or expired",
+    });
+  }
+  const refusal = new URL(redirectUri);
+  refusal.searchParams.set("error", "consent_required");
+  refusal.searchParams.set(
+    "error_description",
+    "consent is not offered; omit prompt=consent",
+  );
+  const state = query.get("state");
+  if (state !== null) {
+    refusal.searchParams.set("state", state);
+  }
+  refusal.searchParams.set("iss", issuer);
+  return refusal;
 }
 
 export class InsaengPluginSource implements BetterAuthPlugin {
+  static readonly consentRequiredPath = "/insaeng/consent-required";
+
   readonly id = "insaeng";
 
   constructor(readonly options: InsaengPluginOptions) {}
 
   readonly endpoints = {
+    insaengConsentRequired: createAuthEndpoint(
+      InsaengPluginSource.consentRequiredPath,
+      { method: "GET", requireRequest: true },
+      async (ctx) => {
+        const refusal = await consentRefusalUrl(
+          new URL(ctx.request.url).search.slice(1),
+          ctx.context.secret,
+          this.options.issuer,
+        );
+        throw ctx.redirect(refusal.toString());
+      },
+    ),
     insaengSystemSession: createAuthEndpoint(
       "/insaeng/system-session",
       { method: "POST", metadata: { SERVER_ONLY: true } },

@@ -63,6 +63,76 @@ describe("GetDiscoveryMetadataUseCaseImpl", () => {
     });
   });
 
+  it("advertises only the prompts and client authentication the service supports", async () => {
+    const repo = new StubAuthEndpointsRepo({
+      issuer: baseUrl,
+      token_endpoint: `${baseUrl}/api/auth/oauth2/token`,
+      revocation_endpoint: `${baseUrl}/api/auth/oauth2/revoke`,
+      prompt_values_supported: [
+        "login",
+        "consent",
+        "create",
+        "select_account",
+        "none",
+      ],
+      token_endpoint_auth_methods_supported: [
+        "client_secret_basic",
+        "client_secret_post",
+        "private_key_jwt",
+      ],
+      revocation_endpoint_auth_methods_supported: [
+        "client_secret_basic",
+        "private_key_jwt",
+      ],
+    });
+
+    const metadata = await new GetDiscoveryMetadataUseCaseImpl(repo).execute({
+      document: "openid-configuration",
+      request: new Request(`${baseUrl}/.well-known/openid-configuration`),
+    });
+
+    expect(metadata).toEqual({
+      issuer: baseUrl,
+      token_endpoint: `${baseUrl}/api/auth/oauth2/token`,
+      revocation_endpoint: `${baseUrl}/api/auth/oauth2/revoke`,
+      prompt_values_supported: ["login", "none"],
+      token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
+      revocation_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
+    });
+  });
+
+  it("drops client authentication metadata of endpoints it does not serve", async () => {
+    const repo = new StubAuthEndpointsRepo({
+      issuer: baseUrl,
+      introspection_endpoint: `${baseUrl}/api/auth/oauth2/introspect`,
+      introspection_endpoint_auth_methods_supported: ["private_key_jwt"],
+      introspection_endpoint_auth_signing_alg_values_supported: ["EdDSA"],
+    });
+
+    const metadata = await new GetDiscoveryMetadataUseCaseImpl(repo).execute({
+      document: "oauth-authorization-server",
+      request: new Request(`${baseUrl}/.well-known/oauth-authorization-server`),
+    });
+
+    expect(metadata).toEqual({ issuer: baseUrl });
+  });
+
+  it("drops back-channel logout and DPoP, which the service does not offer", async () => {
+    const repo = new StubAuthEndpointsRepo({
+      issuer: baseUrl,
+      backchannel_logout_supported: true,
+      backchannel_logout_session_supported: true,
+      dpop_signing_alg_values_supported: ["EdDSA", "ES256"],
+    });
+
+    const metadata = await new GetDiscoveryMetadataUseCaseImpl(repo).execute({
+      document: "openid-configuration",
+      request: new Request(`${baseUrl}/.well-known/openid-configuration`),
+    });
+
+    expect(metadata).toEqual({ issuer: baseUrl });
+  });
+
   it("drops a jwks_uri the allowlist does not serve", async () => {
     const repo = new StubAuthEndpointsRepo({
       issuer: baseUrl,
