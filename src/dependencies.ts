@@ -6,9 +6,11 @@ import pino from "pino";
 import type { Logger } from "pino";
 import type { AppConfig } from "./app/app-config.js";
 import { BearerAuthenticationMiddleware } from "./app/http/bearer-authentication-middleware.js";
+import { BetterAuthRoute } from "./app/http/better-auth/better-auth-route.js";
 import { HealthRoute } from "./app/http/health/health-route.js";
 import { HonoHttpServer } from "./app/http/http-server.js";
 import type { HttpServer } from "./app/http/http-server.js";
+import { PostgresBetterAuthSource } from "./data/sources/better-auth/better-auth-source.js";
 import { PostgresDbSource } from "./data/sources/db/db-source.js";
 
 const authzDir = fileURLToPath(new URL("../authz", import.meta.url));
@@ -35,6 +37,14 @@ export function createDependencies(config: AppConfig): Dependencies {
 
   // Data
   const db = new PostgresDbSource({ pool });
+  const betterAuth = new PostgresBetterAuthSource({
+    pool,
+    baseUrl: config.baseUrl,
+    secret: config.betterAuthSecret,
+    googleClientId: config.googleClientId,
+    googleClientSecret: config.googleClientSecret,
+    cookieDomain: config.cookieDomain,
+  });
 
   // Domain
 
@@ -42,7 +52,10 @@ export function createDependencies(config: AppConfig): Dependencies {
   const server: HttpServer = new HonoHttpServer({
     logger,
     authentication: new BearerAuthenticationMiddleware(auth.verifyAccessToken),
-    publicRoutes: [new HealthRoute(() => db.ping())],
+    publicRoutes: [
+      new HealthRoute(() => db.ping()),
+      new BetterAuthRoute((request) => betterAuth.handler(request)),
+    ],
   });
 
   return { logger, app: server.app, close: () => pool.end() };

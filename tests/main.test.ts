@@ -52,6 +52,19 @@ describe("main", () => {
     expect(end.mock.contexts[0]).toMatchObject({ ended: true });
   });
 
+  it("serves better-auth from the migrated database", async () => {
+    const service = await main(env);
+    const base = `http://localhost:${String(service.port)}`;
+
+    const ok = await fetch(`${base}/api/auth/ok`);
+    const admin = await fetch(`${base}/api/auth/admin/list-users`);
+
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ ok: true });
+    expect(admin.status).toBe(404);
+    await service.stop();
+  });
+
   it("keeps serving after an idle database client fails", async () => {
     const service = await main(env);
     const readyz = `http://localhost:${String(service.port)}/readyz`;
