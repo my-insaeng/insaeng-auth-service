@@ -27,6 +27,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm authz:check
+      - run: pnpm auth:schema --check
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test

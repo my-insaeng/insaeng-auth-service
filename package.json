@@ -16,6 +16,7 @@
     "test": "vitest run",
     "db:diff": "tsx scripts/db-diff.ts",
     "db:check": "tsx scripts/db-check.ts",
+    "auth:schema": "tsx scripts/auth-schema.ts",
     "authz:types": "insaeng-auth types",
     "authz:check": "insaeng-auth types --check"
   },
@@ -27,6 +28,7 @@
     "@testcontainers/postgresql": "12.2.2",
     "@types/node": "24.19.4",
     "@types/pg": "8.23.1",
+    "auth": "1.7.29",
     "eslint": "10.16.0",
     "jiti": "2.7.0",
     "prettier": "3.10.1",
