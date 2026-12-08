@@ -174,6 +174,7 @@ describe("LoginRoute with better-auth", () => {
     const callback = await flow.completeGoogleSignIn(
       login.headers.get("location") ?? "",
       login.headers.getSetCookie(),
+      (request) => app.request(request),
     );
     const resumed = new URL(callback.headers.get("location") ?? "");
     const tokens = await flow.exchangeCode(

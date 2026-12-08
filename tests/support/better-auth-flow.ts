@@ -166,6 +166,7 @@ export class BetterAuthFlow {
   async completeGoogleSignIn(
     googleSignInUrl: string,
     setCookies: readonly string[],
+    send: (request: Request) => Response | Promise<Response>,
     email = `${randomUUID()}@example.test`,
   ): Promise<Response> {
     const state = new URL(googleSignInUrl).searchParams.get("state") ?? "";
@@ -187,7 +188,7 @@ export class BetterAuthFlow {
           : realFetch(input, init),
       );
     try {
-      return await this.source.handler(
+      return await send(
         new Request(
           `${flowBaseUrl}/api/auth/callback/google?${new URLSearchParams({ code: "google-code", state }).toString()}`,
           {
