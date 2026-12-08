@@ -1,24 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type {
-  SignInRedirect,
-  SignInStart,
-} from "../../../../src/domain/sign-in/sign-in-entity.js";
-import type { SignInRepo } from "../../../../src/domain/sign-in/sign-in-repo.js";
 import { StartSignInUseCaseImpl } from "../../../../src/domain/sign-in/use-cases/start-sign-in-use-case.js";
-
-const redirect: SignInRedirect = {
-  location: "https://accounts.google.com/o/oauth2/v2/auth?state=abc",
-  setCookies: ["__Secure-better-auth.state=abc; Path=/; HttpOnly; Secure"],
-};
-
-class RecordingSignInRepo implements SignInRepo {
-  readonly starts: SignInStart[] = [];
-
-  start(signIn: SignInStart): Promise<SignInRedirect> {
-    this.starts.push(signIn);
-    return Promise.resolve(redirect);
-  }
-}
+import {
+  providerRedirect,
+  RecordingSignInRepo,
+} from "../../../support/sign-in/fake-repo.js";
 
 function buildStartSignIn() {
   const repo = new RecordingSignInRepo();
@@ -38,7 +23,7 @@ describe("StartSignInUseCaseImpl", () => {
       redirect: "https://notes.apps.example.test/inbox",
     });
 
-    expect(result).toEqual(redirect);
+    expect(result).toEqual(providerRedirect);
     expect(repo.starts).toEqual([
       {
         provider: "google",
