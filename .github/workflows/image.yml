@@ -42,9 +42,6 @@ jobs:
           --read-only --tmpfs /tmp
           --network host
           --env DATABASE_URL=postgres://postgres:postgres@localhost:5432/service
-          --env AUTH_ISSUER=https://auth.insaeng.test
-          --env AUTH_AUDIENCE=insaeng-service-template
-          --env AUTH_JWKS_URL=https://auth.insaeng.test/.well-known/jwks.json
           --env BASE_URL=https://auth.apps.insaeng.test
           --env BETTER_AUTH_SECRET=smoke-secret-that-is-at-least-32-characters-long
           --env GOOGLE_CLIENT_ID=google-client-id

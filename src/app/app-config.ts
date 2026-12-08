@@ -17,9 +17,6 @@ const envSchema = z.object({
   DATABASE_URL: z.url(),
   LOG_LEVEL: z.enum(logLevels).default("info"),
   NODE_ENV: z.enum(nodeEnvs).default("development"),
-  AUTH_ISSUER: z.url(),
-  AUTH_AUDIENCE: z.string().min(1),
-  AUTH_JWKS_URL: z.url(),
   BASE_URL: z.url(),
   BETTER_AUTH_SECRET: z.string().min(32),
   GOOGLE_CLIENT_ID: z.string().min(1),
@@ -41,9 +38,6 @@ export interface AppConfig {
   databaseUrl: string;
   logLevel: (typeof logLevels)[number];
   nodeEnv: (typeof nodeEnvs)[number];
-  authIssuer: string;
-  authAudience: string;
-  authJwksUrl: string;
   baseUrl: string;
   betterAuthSecret: string;
   googleClientId: string;
@@ -65,9 +59,6 @@ export class EnvAppConfig implements AppConfig {
   readonly databaseUrl: string;
   readonly logLevel: (typeof logLevels)[number];
   readonly nodeEnv: (typeof nodeEnvs)[number];
-  readonly authIssuer: string;
-  readonly authAudience: string;
-  readonly authJwksUrl: string;
   readonly baseUrl: string;
   readonly betterAuthSecret: string;
   readonly googleClientId: string;
@@ -85,9 +76,6 @@ export class EnvAppConfig implements AppConfig {
       DATABASE_URL,
       LOG_LEVEL,
       NODE_ENV,
-      AUTH_ISSUER,
-      AUTH_AUDIENCE,
-      AUTH_JWKS_URL,
       BASE_URL,
       BETTER_AUTH_SECRET,
       GOOGLE_CLIENT_ID,
@@ -99,9 +87,6 @@ export class EnvAppConfig implements AppConfig {
     this.databaseUrl = DATABASE_URL;
     this.logLevel = LOG_LEVEL;
     this.nodeEnv = NODE_ENV;
-    this.authIssuer = AUTH_ISSUER;
-    this.authAudience = AUTH_AUDIENCE;
-    this.authJwksUrl = AUTH_JWKS_URL;
     this.baseUrl = BASE_URL;
     this.betterAuthSecret = BETTER_AUTH_SECRET;
     this.googleClientId = GOOGLE_CLIENT_ID;

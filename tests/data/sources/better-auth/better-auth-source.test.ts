@@ -4,8 +4,10 @@ import { makeSignature } from "better-auth/crypto";
 import {
   decodeJwt,
   decodeProtectedHeader,
+  errors,
   exportJWK,
   generateKeyPair,
+  jwtVerify,
   SignJWT,
 } from "jose";
 import pg from "pg";
@@ -279,6 +281,32 @@ describe("PostgresBetterAuthSource", () => {
     expect(jwks.keys).toEqual([
       expect.objectContaining({ kty: "OKP", crv: "Ed25519" }),
     ]);
+  });
+
+  it("verifies a token it signed with the key from its JWKS", async () => {
+    const token = await source.signAccessToken(
+      { sub: "alice", aud: notesResource, roles: [] },
+      300,
+    );
+
+    const { payload } = await jwtVerify(token, (header, flattened) =>
+      source.getVerificationKey(header, flattened),
+    );
+
+    expect(payload).toMatchObject({ sub: "alice", aud: notesResource });
+  });
+
+  it("finds no verification key for an unknown kid", async () => {
+    const { privateKey } = await generateKeyPair("EdDSA");
+    const token = await new SignJWT({ sub: "mallory" })
+      .setProtectedHeader({ alg: "EdDSA", kid: "unknown-kid" })
+      .sign(privateKey);
+
+    await expect(
+      jwtVerify(token, (header, flattened) =>
+        source.getVerificationKey(header, flattened),
+      ),
+    ).rejects.toBeInstanceOf(errors.JWKSNoMatchingKey);
   });
 
   it("refuses to create a resource for a user who is not the system user", async () => {

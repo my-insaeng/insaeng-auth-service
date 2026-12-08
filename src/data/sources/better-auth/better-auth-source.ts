@@ -6,6 +6,13 @@ import {
 } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
 import { admin, jwt, type UserWithRole } from "better-auth/plugins";
+import {
+  createLocalJWKSet,
+  errors,
+  type CryptoKey,
+  type FlattenedJWSInput,
+  type JWSHeaderParameters,
+} from "jose";
 import type pg from "pg";
 import {
   type ClientJwks,
@@ -169,6 +176,10 @@ export interface BetterAuthSource {
     headers: Headers,
   ): Promise<BetterAuthSessionWithCookies>;
   getJwks(): Promise<BetterAuthJwks>;
+  getVerificationKey(
+    header: JWSHeaderParameters,
+    token: FlattenedJWSInput,
+  ): Promise<CryptoKey>;
   findUserByEmail(email: string): Promise<BetterAuthUser | null>;
   findUserById(id: string): Promise<BetterAuthUser | null>;
   listUsers(): Promise<BetterAuthUser[]>;
@@ -199,6 +210,7 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
 
   readonly auth: BetterAuth;
   private systemSession: Promise<SystemSession> | undefined;
+  private verificationKeys = createLocalJWKSet({ keys: [] });
 
   constructor(options: BetterAuthSourceOptions) {
     this.auth = createBetterAuth(options);
@@ -264,6 +276,21 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
 
   getJwks(): Promise<BetterAuthJwks> {
     return this.auth.api.getJwks();
+  }
+
+  async getVerificationKey(
+    header: JWSHeaderParameters,
+    token: FlattenedJWSInput,
+  ): Promise<CryptoKey> {
+    try {
+      return await this.verificationKeys(header, token);
+    } catch (error) {
+      if (!(error instanceof errors.JWKSNoMatchingKey)) {
+        throw error;
+      }
+      this.verificationKeys = createLocalJWKSet(await this.getJwks());
+      return this.verificationKeys(header, token);
+    }
   }
 
   async findUserByEmail(email: string): Promise<BetterAuthUser | null> {

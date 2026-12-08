@@ -5,11 +5,11 @@ import pg from "pg";
 import pino from "pino";
 import type { Logger } from "pino";
 import type { AppConfig } from "./app/app-config.js";
-import { BearerAuthenticationMiddleware } from "./app/http/bearer-authentication-middleware.js";
 import { HealthRoute } from "./app/http/health/health-route.js";
 import { HonoHttpServer } from "./app/http/http-server.js";
 import type { HttpServer } from "./app/http/http-server.js";
 import { LoginRoute } from "./app/http/login/login-route.js";
+import { SessionAuthenticationMiddleware } from "./app/http/session-authentication-middleware.js";
 import { SessionRoute } from "./app/http/sessions/session-route.js";
 import { SignInRoute } from "./app/http/sign-in/sign-in-route.js";
 import { BetterAuthSessionsRepo } from "./data/sessions/sessions-repo.js";
@@ -18,6 +18,7 @@ import { BetterAuthUsersRepo } from "./data/users/users-repo.js";
 import { PostgresBetterAuthSource } from "./data/sources/better-auth/better-auth-source.js";
 import { PostgresDbSource } from "./data/sources/db/db-source.js";
 import { GetCurrentSessionUseCaseImpl } from "./domain/sessions/use-cases/get-current-session-use-case.js";
+import { ResolveSessionCallerUseCaseImpl } from "./domain/sessions/use-cases/resolve-session-caller-use-case.js";
 import { CompleteSignInUseCaseImpl } from "./domain/sign-in/use-cases/complete-sign-in-use-case.js";
 import { SignOutUseCaseImpl } from "./domain/sign-in/use-cases/sign-out-use-case.js";
 import { StartSignInUseCaseImpl } from "./domain/sign-in/use-cases/start-sign-in-use-case.js";
@@ -55,14 +56,17 @@ export function createDependencies(config: AppConfig): Dependencies {
   const usersRepo = new BetterAuthUsersRepo(betterAuth);
   const sessionsRepo = new BetterAuthSessionsRepo(betterAuth);
   const { authRepo } = createAuthData({
-    jwksUrl: config.authJwksUrl,
-    issuer: config.authIssuer,
-    audience: config.authAudience,
+    keys: (header, token) => betterAuth.getVerificationKey(header, token),
+    issuer: config.baseUrl,
+    audience: config.baseUrl,
     authzDir,
   });
 
   // Domain
-  const { verifyAccessToken } = createAuthDomain({ authRepo });
+  createAuthDomain({ authRepo });
+  const resolveSessionCaller = new ResolveSessionCallerUseCaseImpl(
+    sessionsRepo,
+  );
   const startSignIn = new StartSignInUseCaseImpl(signInRepo, {
     parentDomain: config.cookieDomain,
     fallback: config.baseUrl,
@@ -75,7 +79,7 @@ export function createDependencies(config: AppConfig): Dependencies {
   // App
   const server: HttpServer = new HonoHttpServer({
     logger,
-    authentication: new BearerAuthenticationMiddleware(verifyAccessToken),
+    authentication: new SessionAuthenticationMiddleware(resolveSessionCaller),
     publicRoutes: [
       new HealthRoute(() => db.ping()),
       new SignInRoute(startSignIn, completeSignIn, signOut),
