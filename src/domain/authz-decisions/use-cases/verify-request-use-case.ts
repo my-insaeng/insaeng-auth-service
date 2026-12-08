@@ -2,16 +2,22 @@ import {
   type RedirectRule,
   safeRedirect,
 } from "../../redirects/redirect-entity.js";
+import type { TokenMinterRepo } from "../../tokens/token-minter-repo.js";
+import type { BuildClaimsUseCase } from "../../tokens/use-cases/build-claims-use-case.js";
 import {
   isPresentHeader,
   type AuthzDenialReason,
 } from "../authz-decision-entity.js";
 import {
   acceptsHtml,
+  isSafeMethod,
+  isSameOriginRequest,
   type RequestDenialReason,
   type RequestDecision,
 } from "../request-decision-entity.js";
 import type { DecideAuthzUseCase } from "./decide-authz-use-case.js";
+
+const MINTED_TOKEN_LIFETIME_SECONDS = 300;
 
 export interface VerifyRequestInput {
   readonly host: string | undefined;
@@ -36,6 +42,8 @@ export interface VerifyRequestUseCase {
 export class VerifyRequestUseCaseImpl implements VerifyRequestUseCase {
   constructor(
     private readonly decideAuthz: DecideAuthzUseCase,
+    private readonly buildClaims: BuildClaimsUseCase,
+    private readonly tokenMinter: TokenMinterRepo,
     private readonly loginRedirect: LoginRedirect,
   ) {}
 
@@ -44,12 +52,41 @@ export class VerifyRequestUseCaseImpl implements VerifyRequestUseCase {
     if (decision.outcome === "deny") {
       return this.denialDecision(decision.reason, input);
     }
-    if (decision.credential === "session") {
-      throw new Error("Session pass-through is not supported yet");
+    if (decision.credential === "bearer") {
+      return isPresentHeader(input.authorizationHeader)
+        ? pass(input.authorizationHeader)
+        : deny(401, "invalid_bearer");
     }
-    return isPresentHeader(input.authorizationHeader)
-      ? pass(input.authorizationHeader)
-      : deny(401, "invalid_bearer");
+    if (
+      !isSafeMethod(input.method) &&
+      !isSameOriginRequest(
+        decision.app,
+        input.originHeader,
+        input.secFetchSiteHeader,
+      )
+    ) {
+      return deny(403, "cross_site_request");
+    }
+    return this.passSession(decision.app, decision.principal.id, input);
+  }
+
+  private async passSession(
+    app: string,
+    userId: string,
+    input: VerifyRequestInput,
+  ): Promise<RequestDecision> {
+    const claims = await this.buildClaims.execute({
+      subject: { kind: "user", id: userId },
+      app,
+    });
+    if (claims === undefined) {
+      return this.denialDecision("no_live_session", input);
+    }
+    const token = await this.tokenMinter.mint({
+      claims,
+      lifetimeSeconds: MINTED_TOKEN_LIFETIME_SECONDS,
+    });
+    return pass(`Bearer ${token}`);
   }
 
   private denialDecision(
