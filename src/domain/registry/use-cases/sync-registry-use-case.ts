@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import type { ListInertGrantsUseCase } from "../../grants/use-cases/list-inert-grants-use-case.js";
 import type { DeclaredRegistryRepo } from "../declared-registry-repo.js";
 import {
   appIdentity,
@@ -41,10 +42,23 @@ function isDuplicated<T>(
   return (item) => (counts.get(key(item)) ?? 0) > 1;
 }
 
+function withInertCounts(
+  statuses: ReadonlyMap<string, SyncStatus>,
+  inertGrantsOf: (name: string) => number,
+): Map<string, SyncStatus> {
+  return new Map(
+    [...statuses].map(([name, status]) => [
+      name,
+      { ...status, inertGrants: inertGrantsOf(name) },
+    ]),
+  );
+}
+
 export class SyncRegistryUseCaseImpl implements SyncRegistryUseCase {
   constructor(
     private readonly declared: DeclaredRegistryRepo,
     private readonly store: RegistryStoreRepo,
+    private readonly listInertGrants: ListInertGrantsUseCase,
   ) {}
 
   async execute(): Promise<SyncRegistryOutput> {
@@ -66,7 +80,7 @@ export class SyncRegistryUseCaseImpl implements SyncRegistryUseCase {
       appStatuses,
       identities,
     );
-    return { apps: appStatuses, clients: clientStatuses };
+    return this.countInertGrants(appStatuses, clientStatuses, identities);
   }
 
   private async syncApps(declaredApps: DeclaredApp[], storedApps: App[]) {
@@ -205,5 +219,32 @@ export class SyncRegistryUseCaseImpl implements SyncRegistryUseCase {
       }
     }
     return statuses;
+  }
+
+  private async countInertGrants(
+    appStatuses: ReadonlyMap<string, SyncStatus>,
+    clientStatuses: ReadonlyMap<string, SyncStatus>,
+    identities: ReadonlyMap<string, string>,
+  ): Promise<SyncRegistryOutput> {
+    const inert = await this.listInertGrants.execute();
+    const inertByApp = new Map(
+      inert.apps.map(({ app, grants }) => [app, grants.length]),
+    );
+    const inertByClient = countBy(
+      inert.apps
+        .flatMap(({ grants }) => grants)
+        .filter((grant) => grant.subject.kind === "client"),
+      (grant) => grant.subject.id,
+    );
+    return {
+      apps: withInertCounts(appStatuses, (name) => {
+        const identity = identities.get(name);
+        return identity === undefined ? 0 : (inertByApp.get(identity) ?? 0);
+      }),
+      clients: withInertCounts(
+        clientStatuses,
+        (name) => inertByClient.get(name) ?? 0,
+      ),
+    };
   }
 }

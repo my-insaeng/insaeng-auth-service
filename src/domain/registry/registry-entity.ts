@@ -66,6 +66,12 @@ export type SyncStatus =
       readonly inertGrants: number;
     };
 
+export interface RegistrySyncRun {
+  readonly ranAt: Date;
+  readonly apps: ReadonlyMap<string, SyncStatus>;
+  readonly clients: ReadonlyMap<string, SyncStatus>;
+}
+
 export function appIdentity(host: string): string {
   const normalisedHost = host
     .trim()

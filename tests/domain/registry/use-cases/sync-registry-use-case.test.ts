@@ -3,6 +3,7 @@ import type {
   App,
   Client,
 } from "../../../../src/domain/registry/registry-entity.js";
+import { ListInertGrantsUseCaseImpl } from "../../../../src/domain/grants/use-cases/list-inert-grants-use-case.js";
 import { SyncRegistryUseCaseImpl } from "../../../../src/domain/registry/use-cases/sync-registry-use-case.js";
 import {
   aClient,
@@ -12,6 +13,10 @@ import {
   FakeDeclaredRegistryRepo,
   FakeRegistryStoreRepo,
 } from "../../../support/registry/fake-repos.js";
+import {
+  aUserGrant,
+  FakeGrantsRepo,
+} from "../../../support/grants/fake-repo.js";
 
 const ready = { outcome: "ready", inertGrants: 0 };
 
@@ -42,11 +47,13 @@ class RecordingRegistryStoreRepo extends FakeRegistryStoreRepo {
 function setUp(
   declared: ConstructorParameters<typeof FakeDeclaredRegistryRepo> = [],
   stored: ConstructorParameters<typeof FakeRegistryStoreRepo>[0] = {},
+  grants = new FakeGrantsRepo(),
 ) {
   const store = new RecordingRegistryStoreRepo(stored);
   const sync = new SyncRegistryUseCaseImpl(
     new FakeDeclaredRegistryRepo(...declared),
     store,
+    new ListInertGrantsUseCaseImpl(grants, store),
   );
   return { store, sync };
 }
@@ -78,6 +85,26 @@ describe("SyncRegistryUseCaseImpl", () => {
         ],
       }),
     ]);
+  });
+
+  it("counts the inert grants of each app and client", async () => {
+    const { sync } = setUp(
+      [
+        [aDeclaredApp()],
+        [
+          aDeclaredClient({
+            grants: [{ app: "notes", roles: ["reader", "writer"] }],
+          }),
+        ],
+      ],
+      {},
+      new FakeGrantsRepo(aUserGrant(), aUserGrant({ role: "editor" })),
+    );
+
+    await expect(sync.execute()).resolves.toEqual({
+      apps: new Map([["notes", { outcome: "ready", inertGrants: 2 }]]),
+      clients: new Map([["insaeng-cli", { outcome: "ready", inertGrants: 1 }]]),
+    });
   });
 
   it("updates stored entries that differ from what is declared", async () => {
