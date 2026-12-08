@@ -17,6 +17,7 @@ import { LoginRoute } from "./app/http/login/login-route.js";
 import { SessionAuthenticationMiddleware } from "./app/http/session-authentication-middleware.js";
 import { SignInRoute } from "./app/http/sign-in/sign-in-route.js";
 import { VerifyRoute } from "./app/http/verify/verify-route.js";
+import { WellKnownRoute } from "./app/http/well-known/well-known-route.js";
 import { BetterAuthEndpointsRepo } from "./data/auth-endpoints/auth-endpoints-repo.js";
 import { LocalBearerVerifyRepo } from "./data/authz-decisions/bearer-verify-repo.js";
 import { BetterAuthDevicesRepo } from "./data/devices/devices-repo.js";
@@ -29,6 +30,7 @@ import { BetterAuthUsersRepo } from "./data/users/users-repo.js";
 import { PostgresBetterAuthSource } from "./data/sources/better-auth/better-auth-source.js";
 import { PostgresDbSource } from "./data/sources/db/db-source.js";
 import { ForwardAuthEndpointUseCaseImpl } from "./domain/auth-endpoints/use-cases/forward-auth-endpoint-use-case.js";
+import { GetDiscoveryMetadataUseCaseImpl } from "./domain/auth-endpoints/use-cases/get-discovery-metadata-use-case.js";
 import { DecideAuthzUseCaseImpl } from "./domain/authz-decisions/use-cases/decide-authz-use-case.js";
 import { VerifyRequestUseCaseImpl } from "./domain/authz-decisions/use-cases/verify-request-use-case.js";
 import { ListDevicesUseCaseImpl } from "./domain/devices/use-cases/list-devices-use-case.js";
@@ -112,6 +114,9 @@ export function createDependencies(config: AppConfig): Dependencies {
   const forwardAuthEndpoint = new ForwardAuthEndpointUseCaseImpl(
     authEndpointsRepo,
   );
+  const getDiscoveryMetadata = new GetDiscoveryMetadataUseCaseImpl(
+    authEndpointsRepo,
+  );
   const rolesForPrincipal = new RolesForPrincipalUseCaseImpl(
     grantsRepo,
     registryStoreRepo,
@@ -146,6 +151,7 @@ export function createDependencies(config: AppConfig): Dependencies {
       new LoginRoute(startSignIn),
       new AuthEndpointsRoute(forwardAuthEndpoint),
       new VerifyRoute(verifyRequest),
+      new WellKnownRoute(getDiscoveryMetadata),
     ],
     routes: [
       new AdminUsersRoute(listUsers, banUser),
