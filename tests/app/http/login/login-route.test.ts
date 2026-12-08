@@ -2,18 +2,30 @@ import type { OpenAPIHono } from "@hono/zod-openapi";
 import { Unauthenticated } from "@insaeng/auth/domain";
 import type { MiddlewareHandler } from "hono";
 import { createMiddleware } from "hono/factory";
+import { decodeJwt, decodeProtectedHeader } from "jose";
 import { pino } from "pino";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
+import { AuthEndpointsRoute } from "../../../../src/app/http/auth-endpoints/auth-endpoints-route.js";
 import {
   HonoHttpServer,
   type HttpAuthentication,
 } from "../../../../src/app/http/http-server.js";
 import { LoginRoute } from "../../../../src/app/http/login/login-route.js";
+import { BetterAuthEndpointsRepo } from "../../../../src/data/auth-endpoints/auth-endpoints-repo.js";
+import { BetterAuthSignInRepo } from "../../../../src/data/sign-in/sign-in-repo.js";
+import { ForwardAuthEndpointUseCaseImpl } from "../../../../src/domain/auth-endpoints/use-cases/forward-auth-endpoint-use-case.js";
 import type { SignInRedirect } from "../../../../src/domain/sign-in/sign-in-entity.js";
-import type {
-  StartSignInInput,
-  StartSignInUseCase,
+import {
+  type StartSignInInput,
+  type StartSignInUseCase,
+  StartSignInUseCaseImpl,
 } from "../../../../src/domain/sign-in/use-cases/start-sign-in-use-case.js";
+import {
+  BetterAuthFlow,
+  flowBaseUrl,
+  migratedBetterAuthSource,
+  pkceAuthorization,
+} from "../../../support/better-auth-flow.js";
 
 const googleUrl = "https://accounts.google.com/o/oauth2/v2/auth?state=abc";
 const stateCookie = "__Secure-better-auth.state=abc; Path=/; HttpOnly; Secure";
@@ -87,16 +99,100 @@ describe("LoginRoute", () => {
     ]);
   });
 
-  it("ignores the OAuth provider's signed authorization query", async () => {
+  it("starts Google sign-in with the provider's signed authorization query, less the redirect", async () => {
     const { app, startSignIn } = buildApp();
 
     const response = await app.request(
-      "/login?client_id=notes&response_type=code&exp=1&iat=1&sig=abc",
+      "/login?client_id=notes&redirect=https%3A%2F%2Fnotes.apps.example.test%2F&ba_param=client_id&ba_param=exp&exp=1&sig=a%2Bb%3D",
     );
 
     expect(response.status).toBe(302);
     expect(startSignIn.inputs).toEqual([
-      { provider: "google", redirect: undefined },
+      {
+        provider: "google",
+        redirect: "https://notes.apps.example.test/",
+        oauthQuery:
+          "client_id=notes&ba_param=client_id&ba_param=exp&exp=1&sig=a%2Bb%3D",
+      },
     ]);
+  });
+
+  it("starts Google sign-in without an authorization query when the query is unsigned", async () => {
+    const { app, startSignIn } = buildApp();
+
+    await app.request("/login?client_id=notes&response_type=code");
+
+    expect(startSignIn.inputs).toEqual([
+      { provider: "google", redirect: undefined, oauthQuery: undefined },
+    ]);
+  });
+});
+
+describe("LoginRoute with better-auth", () => {
+  const cli = {
+    clientId: "insaeng-cli",
+    redirectUri: "http://127.0.0.1:8765/callback",
+    resource: "https://notes.apps.example.test",
+  };
+  let flow: BetterAuthFlow;
+  let app: OpenAPIHono;
+
+  beforeAll(async () => {
+    const source = await migratedBetterAuthSource();
+    flow = new BetterAuthFlow(source);
+    await flow.registerPublicClient(cli, "insaeng CLI");
+    app = new HonoHttpServer({
+      logger: pino({ level: "silent" }),
+      authentication: new RejectingAuthentication(),
+      publicRoutes: [
+        new LoginRoute(
+          new StartSignInUseCaseImpl(new BetterAuthSignInRepo(source), {
+            parentDomain: "apps.example.test",
+            fallback: `${flowBaseUrl}/`,
+          }),
+        ),
+        new AuthEndpointsRoute(
+          new ForwardAuthEndpointUseCaseImpl(
+            new BetterAuthEndpointsRepo(source),
+          ),
+        ),
+      ],
+    }).app;
+  });
+
+  it("resumes the OAuth authorization after Google sign-in, so the client exchanges its code for an at+jwt", async () => {
+    const authorization = pkceAuthorization(cli);
+
+    const authorize = await app.request(
+      `${flowBaseUrl}/api/auth/oauth2/authorize?${authorization.query.toString()}`,
+    );
+    const loginUrl = new URL(
+      authorize.headers.get("location") ?? "",
+      flowBaseUrl,
+    );
+    const login = await app.request(loginUrl.toString());
+    const callback = await flow.completeGoogleSignIn(
+      login.headers.get("location") ?? "",
+      login.headers.getSetCookie(),
+    );
+    const resumed = new URL(callback.headers.get("location") ?? "");
+    const tokens = await flow.exchangeCode(
+      resumed.searchParams.get("code") ?? "",
+      authorization,
+      cli,
+    );
+
+    expect(loginUrl.pathname).toBe("/login");
+    expect(login.status).toBe(302);
+    expect(callback.status).toBe(302);
+    expect(`${resumed.origin}${resumed.pathname}`).toBe(cli.redirectUri);
+    expect(resumed.searchParams.get("state")).toBe("state");
+    expect(tokens.status).toBe(200);
+    expect(decodeProtectedHeader(tokens.body.access_token ?? "").typ).toBe(
+      "at+jwt",
+    );
+    expect(decodeJwt(tokens.body.access_token ?? "").aud).toContain(
+      cli.resource,
+    );
   });
 });

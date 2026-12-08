@@ -8,6 +8,7 @@ import type { SignInRepo } from "../sign-in-repo.js";
 export interface StartSignInInput {
   provider: SignInProvider;
   redirect: string | undefined;
+  oauthQuery?: string | undefined;
 }
 
 export interface StartSignInUseCase {
@@ -20,12 +21,17 @@ export class StartSignInUseCaseImpl implements StartSignInUseCase {
     private readonly redirectRule: RedirectRule,
   ) {}
 
-  execute({ provider, redirect }: StartSignInInput): Promise<SignInRedirect> {
+  execute({
+    provider,
+    redirect,
+    oauthQuery,
+  }: StartSignInInput): Promise<SignInRedirect> {
     const target = safeRedirect(redirect, this.redirectRule);
     return this.repo.start({
       provider,
       callbackUrl: target,
       errorCallbackUrl: target,
+      oauthQuery,
     });
   }
 }

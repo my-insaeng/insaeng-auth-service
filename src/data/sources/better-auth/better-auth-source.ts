@@ -152,6 +152,7 @@ export interface BetterAuthSocialSignIn {
   provider: "google";
   callbackURL: string;
   errorCallbackURL: string;
+  oauth_query?: string | undefined;
 }
 export interface BetterAuthSessionWithCookies {
   session: BetterAuthSession | null;

@@ -4,11 +4,21 @@ import type { HttpRoute } from "../http-server.js";
 import { problemResponseSchema } from "../problem-schema.js";
 import { LoginQuerySchema } from "./login-schema.js";
 
+function signedAuthorizationQuery(url: string): string | undefined {
+  const query = new URL(url).searchParams;
+  if (!query.has("sig")) {
+    return undefined;
+  }
+  query.delete("redirect");
+  return query.toString();
+}
+
 const loginOperation = createRoute({
   method: "get",
   path: "/login",
   tags: ["sign-in"],
-  summary: "Start Google sign-in and return to the redirect afterwards",
+  summary:
+    "Start Google sign-in, then resume the OAuth authorization or return to the redirect",
   request: { query: LoginQuerySchema },
   responses: {
     302: {
@@ -30,6 +40,7 @@ export class LoginRoute implements HttpRoute {
       const { location, setCookies } = await this.startSignIn.execute({
         provider: "google",
         redirect,
+        oauthQuery: signedAuthorizationQuery(c.req.url),
       });
       for (const cookie of setCookies) {
         c.header("Set-Cookie", cookie, { append: true });

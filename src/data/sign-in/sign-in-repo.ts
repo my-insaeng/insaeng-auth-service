@@ -12,11 +12,13 @@ export class BetterAuthSignInRepo implements SignInRepo {
     provider,
     callbackUrl,
     errorCallbackUrl,
+    oauthQuery,
   }: SignInStart): Promise<SignInRedirect> {
     const { url, setCookies } = await this.source.signInSocial({
       provider,
       callbackURL: callbackUrl,
       errorCallbackURL: errorCallbackUrl,
+      oauth_query: oauthQuery,
     });
     return { location: url, setCookies };
   }
