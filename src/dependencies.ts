@@ -9,6 +9,7 @@ import { BearerAuthenticationMiddleware } from "./app/http/bearer-authentication
 import { HealthRoute } from "./app/http/health/health-route.js";
 import { HonoHttpServer } from "./app/http/http-server.js";
 import type { HttpServer } from "./app/http/http-server.js";
+import { LoginRoute } from "./app/http/login/login-route.js";
 import { SignInRoute } from "./app/http/sign-in/sign-in-route.js";
 import { BetterAuthSignInRepo } from "./data/sign-in/sign-in-repo.js";
 import { PostgresBetterAuthSource } from "./data/sources/better-auth/better-auth-source.js";
@@ -62,6 +63,7 @@ export function createDependencies(config: AppConfig): Dependencies {
     publicRoutes: [
       new HealthRoute(() => db.ping()),
       new SignInRoute(startSignIn),
+      new LoginRoute(startSignIn),
     ],
   });
 
