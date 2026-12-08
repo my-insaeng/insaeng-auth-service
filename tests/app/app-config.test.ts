@@ -160,6 +160,25 @@ describe("EnvAppConfig", () => {
     expect(message.split("\n")).toHaveLength(2);
   });
 
+  it("reads GOOGLE_ISSUER_URL outside production", () => {
+    expect(
+      new EnvAppConfig({
+        ...requiredEnv,
+        GOOGLE_ISSUER_URL: "http://localhost:8080/default",
+      }).googleIssuerUrl,
+    ).toBe("http://localhost:8080/default");
+  });
+
+  it("rejects GOOGLE_ISSUER_URL in production", () => {
+    expect(
+      errorMessage({
+        ...requiredEnv,
+        NODE_ENV: "production",
+        GOOGLE_ISSUER_URL: "http://localhost:8080/default",
+      }),
+    ).toMatch(/^- GOOGLE_ISSUER_URL: must not be set in production$/m);
+  });
+
   it("keeps the zod error as the cause", () => {
     expect(thrown({}).cause).toBeInstanceOf(ZodError);
   });

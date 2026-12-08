@@ -19,6 +19,7 @@ import {
 } from "jose";
 import type pg from "pg";
 import type { PrincipalRolesSource } from "../db/principal-roles-source.js";
+import { GoogleIssuerPluginSource } from "./google-issuer-plugin-source.js";
 import {
   type ClientJwks,
   InsaengPluginSource,
@@ -41,6 +42,7 @@ export interface BetterAuthSourceOptions {
   secret: string;
   googleClientId: string;
   googleClientSecret: string;
+  googleIssuerUrl?: string | undefined;
   cookieDomain: string;
   principalRoles: PrincipalRolesSource;
   systemUserId?: string;
@@ -65,6 +67,20 @@ function principalAccessTokenClaims(principalRoles: PrincipalRolesSource) {
     );
     return { ...granted };
   };
+}
+
+function googleIssuerPlugins({
+  googleIssuerUrl,
+  googleClientId,
+}: BetterAuthSourceOptions): GoogleIssuerPluginSource[] {
+  return googleIssuerUrl === undefined
+    ? []
+    : [
+        new GoogleIssuerPluginSource({
+          issuerUrl: googleIssuerUrl,
+          googleClientId,
+        }),
+      ];
 }
 
 function createBetterAuth(
@@ -165,6 +181,7 @@ function createBetterAuth(
       }),
       oauthDeviceAuthorization(),
       new InsaengPluginSource({ systemUserId }),
+      ...googleIssuerPlugins(config),
     ],
   });
   return auth;

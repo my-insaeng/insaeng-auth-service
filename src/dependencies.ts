@@ -88,6 +88,7 @@ export function createDependencies(config: AppConfig): Dependencies {
     secret: config.betterAuthSecret,
     googleClientId: config.googleClientId,
     googleClientSecret: config.googleClientSecret,
+    googleIssuerUrl: config.googleIssuerUrl,
     cookieDomain: config.cookieDomain,
     principalRoles: principalRolesSource,
   });

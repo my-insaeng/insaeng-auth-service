@@ -12,7 +12,7 @@ const logLevels = [
 
 const nodeEnvs = ["development", "test", "production"] as const;
 
-const envSchema = z.object({
+const envFields = z.object({
   PORT: z.coerce.number().int().min(0).max(65_535).default(3000),
   DATABASE_URL: z.url(),
   LOG_LEVEL: z.enum(logLevels).default("info"),
@@ -32,7 +32,14 @@ const envSchema = z.object({
         .filter((email) => email !== ""),
     ),
   REGISTRY_SYNC_INTERVAL_SECONDS: z.coerce.number().int().min(0).default(30),
+  GOOGLE_ISSUER_URL: z.url().optional(),
 });
+
+const envSchema = envFields.refine(
+  ({ NODE_ENV, GOOGLE_ISSUER_URL }) =>
+    NODE_ENV !== "production" || GOOGLE_ISSUER_URL === undefined,
+  { path: ["GOOGLE_ISSUER_URL"], error: "must not be set in production" },
+);
 
 export interface AppConfig {
   port: number;
@@ -46,6 +53,7 @@ export interface AppConfig {
   cookieDomain: string;
   bootstrapAdminEmails: string[];
   registrySyncIntervalSeconds: number;
+  googleIssuerUrl?: string | undefined;
 }
 
 function formatIssues(error: z.ZodError): string {
@@ -68,6 +76,7 @@ export class EnvAppConfig implements AppConfig {
   readonly cookieDomain: string;
   readonly bootstrapAdminEmails: string[];
   readonly registrySyncIntervalSeconds: number;
+  readonly googleIssuerUrl: string | undefined;
 
   constructor(env: NodeJS.ProcessEnv) {
     const result = envSchema.safeParse(env);
@@ -86,6 +95,7 @@ export class EnvAppConfig implements AppConfig {
       COOKIE_DOMAIN,
       BOOTSTRAP_ADMIN_EMAILS,
       REGISTRY_SYNC_INTERVAL_SECONDS,
+      GOOGLE_ISSUER_URL,
     } = result.data;
     this.port = PORT;
     this.databaseUrl = DATABASE_URL;
@@ -98,5 +108,6 @@ export class EnvAppConfig implements AppConfig {
     this.cookieDomain = COOKIE_DOMAIN;
     this.bootstrapAdminEmails = BOOTSTRAP_ADMIN_EMAILS;
     this.registrySyncIntervalSeconds = REGISTRY_SYNC_INTERVAL_SECONDS;
+    this.googleIssuerUrl = GOOGLE_ISSUER_URL;
   }
 }
