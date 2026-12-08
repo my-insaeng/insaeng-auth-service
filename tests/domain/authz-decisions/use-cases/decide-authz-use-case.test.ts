@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { AuthzDenialReason } from "../../../../src/domain/gate/authz-decision-entity.js";
+import type { AuthzDenialReason } from "../../../../src/domain/authz-decisions/authz-decision-entity.js";
 import {
-  DecideGateAccessUseCaseImpl,
-  type DecideGateAccessInput,
-} from "../../../../src/domain/gate/use-cases/decide-gate-access-use-case.js";
+  DecideAuthzUseCaseImpl,
+  type DecideAuthzInput,
+} from "../../../../src/domain/authz-decisions/use-cases/decide-authz-use-case.js";
 import type { App } from "../../../../src/domain/registry/registry-entity.js";
-import { FakeBearerVerifyRepo } from "../../../support/gate/fake-repo.js";
+import { FakeBearerVerifyRepo } from "../../../support/authz-decisions/fake-repo.js";
 import {
   anApp,
   FakeRegistryStoreRepo,
@@ -15,16 +15,16 @@ const notes = anApp();
 const cookieHeader = "__Secure-better-auth.session_token=abc";
 const backup = { kind: "client", id: "backup", roles: ["reader"] } as const;
 
-function buildGate({ apps = [notes] }: { apps?: App[] } = {}) {
+function buildDecideAuthz({ apps = [notes] }: { apps?: App[] } = {}) {
   const registry = new FakeRegistryStoreRepo({ apps });
   const bearers = new FakeBearerVerifyRepo().accept(
     "token-for-notes",
     notes.identity,
     backup,
   );
-  const gate = new DecideGateAccessUseCaseImpl(registry, bearers);
-  const decide = (input: Partial<DecideGateAccessInput>) =>
-    gate.execute({
+  const decideAuthz = new DecideAuthzUseCaseImpl(registry, bearers);
+  const decide = (input: Partial<DecideAuthzInput>) =>
+    decideAuthz.execute({
       host: "notes.apps.jaewonyang.com",
       authorizationHeader: undefined,
       cookieHeader: undefined,
@@ -37,9 +37,9 @@ function denial(reason: AuthzDenialReason) {
   return { outcome: "deny", reason };
 }
 
-describe("DecideGateAccessUseCaseImpl", () => {
+describe("DecideAuthzUseCaseImpl", () => {
   it("allows a bearer token that verifies for the app", async () => {
-    const { decide, bearers } = buildGate();
+    const { decide, bearers } = buildDecideAuthz();
 
     await expect(
       decide({
@@ -58,7 +58,7 @@ describe("DecideGateAccessUseCaseImpl", () => {
   });
 
   it("checks only the bearer token when both credentials are sent", async () => {
-    const { decide } = buildGate();
+    const { decide } = buildDecideAuthz();
 
     await expect(
       decide({ authorizationHeader: "Bearer forged", cookieHeader }),
@@ -66,7 +66,7 @@ describe("DecideGateAccessUseCaseImpl", () => {
   });
 
   it("denies an authorization header that is not a bearer token", async () => {
-    const { decide, bearers } = buildGate();
+    const { decide, bearers } = buildDecideAuthz();
 
     await expect(
       decide({ authorizationHeader: "Basic dXNlcjpwYXNz" }),
@@ -75,7 +75,7 @@ describe("DecideGateAccessUseCaseImpl", () => {
   });
 
   it("denies an unknown or disabled app before checking credentials", async () => {
-    const { decide, bearers } = buildGate({
+    const { decide, bearers } = buildDecideAuthz({
       apps: [{ ...notes, enabled: false }],
     });
     const authorizationHeader = "Bearer token-for-notes";
@@ -92,7 +92,7 @@ describe("DecideGateAccessUseCaseImpl", () => {
   });
 
   it("denies a request with no credentials", async () => {
-    const { decide } = buildGate();
+    const { decide } = buildDecideAuthz();
 
     await expect(
       decide({ authorizationHeader: " ", cookieHeader: "" }),

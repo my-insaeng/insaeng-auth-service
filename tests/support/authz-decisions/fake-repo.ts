@@ -2,7 +2,7 @@ import type { Principal } from "@insaeng/auth/domain";
 import type {
   BearerVerifyInput,
   BearerVerifyRepo,
-} from "../../../src/domain/gate/bearer-verify-repo.js";
+} from "../../../src/domain/authz-decisions/bearer-verify-repo.js";
 
 export class FakeBearerVerifyRepo implements BearerVerifyRepo {
   readonly principalsByTokenAndAudience = new Map<string, Principal>();

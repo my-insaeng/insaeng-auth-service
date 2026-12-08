@@ -1,6 +1,6 @@
 import type { Principal } from "@insaeng/auth/domain";
 
-export type GateCredential = "bearer" | "session";
+export type AuthzCredential = "bearer" | "session";
 
 export type AuthzDenialReason =
   | "unknown_app"
@@ -14,7 +14,7 @@ export type AuthzDecision =
   | {
       readonly outcome: "allow";
       readonly app: string;
-      readonly credential: GateCredential;
+      readonly credential: AuthzCredential;
       readonly principal: Principal;
     }
   | { readonly outcome: "deny"; readonly reason: AuthzDenialReason };

@@ -5,22 +5,22 @@ import type { BearerVerifyRepo } from "../bearer-verify-repo.js";
 import {
   bearerToken,
   isPresentHeader,
-  type GateCredential,
+  type AuthzCredential,
   type AuthzDecision,
   type AuthzDenialReason,
 } from "../authz-decision-entity.js";
 
-export interface DecideGateAccessInput {
+export interface DecideAuthzInput {
   readonly host: string | undefined;
   readonly authorizationHeader: string | undefined;
   readonly cookieHeader: string | undefined;
 }
 
-export interface DecideGateAccessUseCase {
-  execute(input: DecideGateAccessInput): Promise<AuthzDecision>;
+export interface DecideAuthzUseCase {
+  execute(input: DecideAuthzInput): Promise<AuthzDecision>;
 }
 
-export class DecideGateAccessUseCaseImpl implements DecideGateAccessUseCase {
+export class DecideAuthzUseCaseImpl implements DecideAuthzUseCase {
   constructor(
     private readonly registry: RegistryStoreRepo,
     private readonly bearers: BearerVerifyRepo,
@@ -29,7 +29,7 @@ export class DecideGateAccessUseCaseImpl implements DecideGateAccessUseCase {
   async execute({
     host,
     authorizationHeader,
-  }: DecideGateAccessInput): Promise<AuthzDecision> {
+  }: DecideAuthzInput): Promise<AuthzDecision> {
     const app = await this.enabledAppIdentity(host);
     if (app === undefined) {
       return deny("unknown_app");
@@ -70,7 +70,7 @@ export class DecideGateAccessUseCaseImpl implements DecideGateAccessUseCase {
 
 function allow(
   app: string,
-  credential: GateCredential,
+  credential: AuthzCredential,
   principal: Principal,
 ): AuthzDecision {
   return { outcome: "allow", app, credential, principal };
