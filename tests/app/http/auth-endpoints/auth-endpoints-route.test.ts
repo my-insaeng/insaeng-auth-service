@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { MiddlewareHandler } from "hono";
 import { createMiddleware } from "hono/factory";
-import { decodeJwt, exportJWK, generateKeyPair, SignJWT } from "jose";
+import {
+  createLocalJWKSet,
+  decodeJwt,
+  exportJWK,
+  generateKeyPair,
+  jwtVerify,
+  type JSONWebKeySet,
+  SignJWT,
+} from "jose";
 import { pino } from "pino";
 import { beforeAll, describe, expect, it } from "vitest";
 import { AuthEndpointsRoute } from "../../../../src/app/http/auth-endpoints/auth-endpoints-route.js";
@@ -10,6 +18,7 @@ import {
   type HttpAuthentication,
 } from "../../../../src/app/http/http-server.js";
 import { BetterAuthEndpointsRepo } from "../../../../src/data/auth-endpoints/auth-endpoints-repo.js";
+import { BetterAuthUsersRepo } from "../../../../src/data/users/users-repo.js";
 import { PostgresBetterAuthSource } from "../../../../src/data/sources/better-auth/better-auth-source.js";
 import { ForwardAuthEndpointUseCaseImpl } from "../../../../src/domain/auth-endpoints/use-cases/forward-auth-endpoint-use-case.js";
 import {
@@ -153,6 +162,19 @@ function clientAssertion(): Promise<string> {
 async function signedInRefreshToken(): Promise<string> {
   const signedIn = await flow.signInWithPkce(await flow.createUser(), cli);
   return signedIn.body.refresh_token ?? "";
+}
+
+async function signedInBrowser(userId: string): Promise<Headers> {
+  const headers = await flow.sessionHeaders(userId);
+  headers.set("origin", "https://notes.apps.example.test");
+  return headers;
+}
+
+async function getWith(
+  path: string,
+  headers: Headers = new Headers(),
+): Promise<Response> {
+  return app.request(`${flowBaseUrl}${path}`, { headers });
 }
 
 function refresh(refreshToken: string): Promise<Response> {
@@ -300,6 +322,110 @@ describe("AuthEndpointsRoute", () => {
       ...Object.fromEntries(query),
       exp: expect.any(String) as unknown,
       sig: expect.any(String) as unknown,
+    });
+  });
+
+  it("refuses a Google callback whose state cookie is missing", async () => {
+    const started = await source.signInSocial({
+      provider: "google",
+      callbackURL: "https://notes.apps.example.test/",
+      errorCallbackURL: "https://notes.apps.example.test/",
+    });
+    const state = new URL(started.url).searchParams.get("state") ?? "";
+
+    const response = await getWith(
+      `/api/auth/callback/google?state=${state}&code=code-1`,
+    );
+    const location = new URL(response.headers.get("location") ?? "");
+
+    expect(response.status).toBe(302);
+    expect(location.searchParams.get("error")).toBe("state_mismatch");
+  });
+
+  it("signs out a session from an app under the cookie domain and expires its cookie", async () => {
+    const headers = await signedInBrowser(await flow.createUser());
+
+    const response = await app.request(`${flowBaseUrl}/api/auth/sign-out`, {
+      method: "POST",
+      headers,
+    });
+    const session = await getWith("/api/auth/get-session", headers);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.getSetCookie()).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(
+          /^__Secure-better-auth\.session_token=; Max-Age=0;/,
+        ),
+      ]),
+    );
+    await expect(session.json()).resolves.toBeNull();
+  });
+
+  it.each([
+    "http://notes.apps.example.test",
+    "https://notesapps.example.test",
+    "https://notes.apps.example.test:8443",
+    "https://evil.example.test",
+  ])("refuses a sign-out from %s and keeps the session", async (origin) => {
+    const headers = await signedInBrowser(await flow.createUser());
+    headers.set("origin", origin);
+
+    const response = await app.request(`${flowBaseUrl}/api/auth/sign-out`, {
+      method: "POST",
+      headers,
+    });
+    const session = await getWith("/api/auth/get-session", headers);
+
+    expect(response.status).toBe(403);
+    await expect(session.json()).resolves.not.toBeNull();
+  });
+
+  it("answers get-session with the session and no set-auth-jwt header", async () => {
+    const userId = await flow.createUser();
+
+    const response = await getWith(
+      "/api/auth/get-session",
+      await signedInBrowser(userId),
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("set-auth-jwt")).toBeNull();
+    await expect(response.json()).resolves.toMatchObject({
+      user: { id: userId },
+    });
+  });
+
+  it("issues a session JWT that verifies against the served JWKS", async () => {
+    const userId = await flow.createUser();
+
+    const token = await getWith(
+      "/api/auth/token",
+      await signedInBrowser(userId),
+    );
+    const jwks = await getWith("/api/auth/jwks");
+    const { token: jwt } = (await token.json()) as { token: string };
+    const { payload } = await jwtVerify(
+      jwt,
+      createLocalJWKSet((await jwks.json()) as JSONWebKeySet),
+    );
+
+    expect(token.status).toBe(200);
+    expect(payload.sub).toBe(userId);
+  });
+
+  it("gives a banned user no session, no token and no new session", async () => {
+    const userId = await flow.createUser();
+    const headers = await signedInBrowser(userId);
+
+    await new BetterAuthUsersRepo(source).setBanned(userId, true);
+    const session = await getWith("/api/auth/get-session", headers);
+    const token = await getWith("/api/auth/token", headers);
+
+    await expect(session.json()).resolves.toBeNull();
+    expect(token.status).toBe(401);
+    await expect(flow.sessionHeaders(userId)).rejects.toMatchObject({
+      body: { code: "BANNED_USER" },
     });
   });
 

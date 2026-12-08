@@ -55,6 +55,7 @@ function createBetterAuth(
     secret: config.secret,
     database: config.pool,
     telemetry: { enabled: false },
+    trustedOrigins: [`https://*.${config.cookieDomain}`],
     socialProviders: {
       google: {
         clientId: config.googleClientId,
@@ -66,6 +67,7 @@ function createBetterAuth(
       updateAge: secondsPerDay,
     },
     advanced: {
+      disableOriginCheck: false,
       useSecureCookies: true,
       crossSubDomainCookies: { enabled: true, domain: config.cookieDomain },
       defaultCookieAttributes: {
@@ -159,11 +161,6 @@ export interface BetterAuthRedirect {
   url: string;
   setCookies: string[];
 }
-export interface BetterAuthOAuthCallback {
-  providerId: "google";
-  query: Record<string, string | undefined>;
-  headers: Headers;
-}
 export interface BetterAuthRefreshToken {
   id: string;
   userId: string;
@@ -195,8 +192,6 @@ export interface BetterAuthOAuthResourceChanges {
 export interface BetterAuthSource {
   handler(request: Request): Promise<Response>;
   signInSocial(signIn: BetterAuthSocialSignIn): Promise<BetterAuthRedirect>;
-  callbackOAuth(callback: BetterAuthOAuthCallback): Promise<BetterAuthRedirect>;
-  signOut(headers: Headers): Promise<string[]>;
   getSession(headers: Headers): Promise<BetterAuthSession | null>;
   getSessionWithCookies(
     headers: Headers,
@@ -206,7 +201,6 @@ export interface BetterAuthSource {
     header: JWSHeaderParameters,
     token: FlattenedJWSInput,
   ): Promise<CryptoKey>;
-  getToken(headers: Headers): Promise<string | null>;
   findUserByEmail(email: string): Promise<BetterAuthUser | null>;
   findUserById(id: string): Promise<BetterAuthUser | null>;
   listUsers(): Promise<BetterAuthUser[]>;
@@ -274,35 +268,6 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
     return { url: response.url, setCookies: headers.getSetCookie() };
   }
 
-  async callbackOAuth({
-    providerId,
-    query,
-    headers,
-  }: BetterAuthOAuthCallback): Promise<BetterAuthRedirect> {
-    const response = await this.auth.api.callbackOAuth({
-      method: "GET",
-      params: { id: providerId },
-      query,
-      headers,
-      asResponse: true,
-    });
-    const url = response.headers.get("location");
-    if (url === null) {
-      throw new Error(
-        `better-auth answered the ${providerId} callback with ${String(response.status)} and no redirect`,
-      );
-    }
-    return { url, setCookies: response.headers.getSetCookie() };
-  }
-
-  async signOut(headers: Headers): Promise<string[]> {
-    const { headers: responseHeaders } = await this.auth.api.signOut({
-      headers,
-      returnHeaders: true,
-    });
-    return responseHeaders.getSetCookie();
-  }
-
   getSession(headers: Headers): Promise<BetterAuthSession | null> {
     return this.auth.api.getSession({ headers });
   }
@@ -331,18 +296,6 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
       }
       this.verificationKeys = createLocalJWKSet(await this.getJwks());
       return this.verificationKeys(header, token);
-    }
-  }
-
-  async getToken(headers: Headers): Promise<string | null> {
-    try {
-      const { token } = await this.auth.api.getToken({ headers });
-      return token;
-    } catch (error) {
-      if (error instanceof APIError && error.status === "UNAUTHORIZED") {
-        return null;
-      }
-      throw error;
     }
   }
 
