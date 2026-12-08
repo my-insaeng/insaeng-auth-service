@@ -1,8 +1,9 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { makeSignature } from "better-auth/crypto";
+import { UnsecuredJWT } from "jose";
 import pg from "pg";
-import { afterAll } from "vitest";
+import { afterAll, vi } from "vitest";
 import { PostgresBetterAuthSource } from "../../src/data/sources/better-auth/better-auth-source.js";
 import { NodePgMigrationSource } from "../../src/data/sources/db/migration-source.js";
 import { freshDatabase } from "./fresh-database.js";
@@ -52,6 +53,38 @@ export interface PublicFlowClient {
 export interface TokenResponse {
   status: number;
   body: Record<string, string>;
+}
+
+export interface PkceAuthorization {
+  query: URLSearchParams;
+  verifier: string;
+}
+
+export function pkceAuthorization(client: PublicFlowClient): PkceAuthorization {
+  const verifier = randomBytes(32).toString("base64url");
+  const challenge = createHash("sha256").update(verifier).digest("base64url");
+  const query = new URLSearchParams({
+    response_type: "code",
+    client_id: client.clientId,
+    redirect_uri: client.redirectUri,
+    scope: "openid offline_access",
+    state: "state",
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    resource: client.resource,
+  });
+  return { query, verifier };
+}
+
+const googleTokenEndpoint = "https://oauth2.googleapis.com/token";
+
+function googleIdToken(email: string): string {
+  return new UnsecuredJWT({ sub: email, email, email_verified: true })
+    .setIssuer("https://accounts.google.com")
+    .setAudience("google-client-id")
+    .setIssuedAt()
+    .setExpirationTime("5m")
+    .encode();
 }
 
 export class BetterAuthFlow {
@@ -130,41 +163,81 @@ export class BetterAuthFlow {
     };
   }
 
-  async signInWithPkce(
-    userId: string,
+  async completeGoogleSignIn(
+    googleSignInUrl: string,
+    setCookies: readonly string[],
+    send: (request: Request) => Response | Promise<Response>,
+    email = `${randomUUID()}@example.test`,
+  ): Promise<Response> {
+    const state = new URL(googleSignInUrl).searchParams.get("state") ?? "";
+    const cookie = setCookies.map((setCookie) => setCookie.split(";")[0]);
+    const realFetch = globalThis.fetch;
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation((input, init) =>
+        (input instanceof Request ? input.url : input.toString()) ===
+        googleTokenEndpoint
+          ? Promise.resolve(
+              Response.json({
+                access_token: "google-access-token",
+                id_token: googleIdToken(email),
+                token_type: "Bearer",
+                expires_in: 3600,
+              }),
+            )
+          : realFetch(input, init),
+      );
+    try {
+      return await send(
+        new Request(
+          `${flowBaseUrl}/api/auth/callback/google?${new URLSearchParams({ code: "google-code", state }).toString()}`,
+          {
+            headers: {
+              cookie: cookie.join("; "),
+              "sec-fetch-mode": "navigate",
+            },
+            redirect: "manual",
+          },
+        ),
+      );
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  }
+
+  exchangeCode(
+    code: string,
+    { verifier }: PkceAuthorization,
     client: PublicFlowClient,
     clientAuth: Record<string, string> = {},
   ): Promise<TokenResponse> {
-    const verifier = randomBytes(32).toString("base64url");
-    const challenge = createHash("sha256").update(verifier).digest("base64url");
-    const query = new URLSearchParams({
-      response_type: "code",
-      client_id: client.clientId,
-      redirect_uri: client.redirectUri,
-      scope: "openid offline_access",
-      state: "state",
-      code_challenge: challenge,
-      code_challenge_method: "S256",
-      resource: client.resource,
-    });
-    const authorize = await this.source.handler(
-      new Request(
-        `${flowBaseUrl}/api/auth/oauth2/authorize?${query.toString()}`,
-        { headers: await this.sessionHeaders(userId), redirect: "manual" },
-      ),
-    );
-    const code = new URL(
-      authorize.headers.get("location") ?? "",
-    ).searchParams.get("code");
     return this.requestToken({
       grant_type: "authorization_code",
-      code: code ?? "",
+      code,
       redirect_uri: client.redirectUri,
       client_id: client.clientId,
       code_verifier: verifier,
       resource: client.resource,
       ...clientAuth,
     });
+  }
+
+  async signInWithPkce(
+    userId: string,
+    client: PublicFlowClient,
+    clientAuth: Record<string, string> = {},
+  ): Promise<TokenResponse> {
+    const authorization = pkceAuthorization(client);
+    const authorize = await this.source.handler(
+      new Request(
+        `${flowBaseUrl}/api/auth/oauth2/authorize?${authorization.query.toString()}`,
+        { headers: await this.sessionHeaders(userId), redirect: "manual" },
+      ),
+    );
+    const code = new URL(
+      authorize.headers.get("location") ?? "",
+    ).searchParams.get("code");
+    return this.exchangeCode(code ?? "", authorization, client, clientAuth);
   }
 
   refresh(

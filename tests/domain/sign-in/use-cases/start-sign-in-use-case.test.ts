@@ -33,6 +33,26 @@ describe("StartSignInUseCaseImpl", () => {
     ]);
   });
 
+  it("passes the provider's signed authorization query on unchanged", async () => {
+    const { startSignIn, repo } = buildStartSignIn();
+    const oauthQuery = "client_id=notes&exp=1&sig=abc";
+
+    await startSignIn.execute({
+      provider: "google",
+      redirect: undefined,
+      oauthQuery,
+    });
+
+    expect(repo.starts).toEqual([
+      {
+        provider: "google",
+        callbackUrl: "https://auth.apps.example.test/",
+        errorCallbackUrl: "https://auth.apps.example.test/",
+        oauthQuery,
+      },
+    ]);
+  });
+
   it.each([
     undefined,
     "/inbox",
