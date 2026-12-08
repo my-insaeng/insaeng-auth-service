@@ -28,7 +28,7 @@ function createBetterAuth(config: BetterAuthSourceOptions) {
   const isSystemUser = ({ user }: { user?: { id: string } }) =>
     user?.id === systemUserId;
 
-  return betterAuth({
+  const auth = betterAuth({
     baseURL: config.baseUrl,
     secret: config.secret,
     database: config.pool,
@@ -50,6 +50,26 @@ function createBetterAuth(config: BetterAuthSourceOptions) {
         httpOnly: true,
         secure: true,
         sameSite: "lax",
+      },
+    },
+    databaseHooks: {
+      user: {
+        update: {
+          after: async (user): Promise<void> => {
+            if (user.banned !== true) {
+              return;
+            }
+            const { adapter } = await auth.$context;
+            await adapter.updateMany({
+              model: "oauthRefreshToken",
+              where: [
+                { field: "userId", value: user.id },
+                { field: "revoked", value: null },
+              ],
+              update: { revoked: new Date() },
+            });
+          },
+        },
       },
     },
     plugins: [
@@ -81,6 +101,7 @@ function createBetterAuth(config: BetterAuthSourceOptions) {
       }),
     ],
   });
+  return auth;
 }
 
 export type BetterAuth = ReturnType<typeof createBetterAuth>;
