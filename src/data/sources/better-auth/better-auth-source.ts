@@ -29,6 +29,7 @@ const secondsPerDay = 60 * 60 * 24;
 const userPageSize = 100;
 const accessTokenSeconds = 5 * 60;
 const systemSessionRenewalMs = secondsPerDay * 1000;
+const verificationKeysMaxAgeMs = 5 * 60 * 1000;
 
 const defaultSystemUserId = "insaeng-system";
 const registryClientReference = "insaeng-registry";
@@ -317,6 +318,7 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
   private readonly userEvents = new EventEmitter();
   private systemSession: Promise<SystemSession> | undefined;
   private verificationKeys = createLocalJWKSet({ keys: [] });
+  private verificationKeysFetchedAt = Number.NEGATIVE_INFINITY;
 
   constructor(options: BetterAuthSourceOptions) {
     this.auth = createBetterAuth(options, this.userEvents);
@@ -376,15 +378,26 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
     header: JWSHeaderParameters,
     token: FlattenedJWSInput,
   ): Promise<CryptoKey> {
+    if (
+      Date.now() - this.verificationKeysFetchedAt >=
+      verificationKeysMaxAgeMs
+    ) {
+      await this.refetchVerificationKeys();
+    }
     try {
       return await this.verificationKeys(header, token);
     } catch (error) {
       if (!(error instanceof errors.JWKSNoMatchingKey)) {
         throw error;
       }
-      this.verificationKeys = createLocalJWKSet(await this.getJwks());
+      await this.refetchVerificationKeys();
       return this.verificationKeys(header, token);
     }
+  }
+
+  private async refetchVerificationKeys(): Promise<void> {
+    this.verificationKeys = createLocalJWKSet(await this.getJwks());
+    this.verificationKeysFetchedAt = Date.now();
   }
 
   async findUserByEmail(email: string): Promise<BetterAuthUser | null> {
