@@ -13,27 +13,19 @@ import { HonoHttpServer } from "./app/http/http-server.js";
 import type { HttpServer } from "./app/http/http-server.js";
 import { LoginRoute } from "./app/http/login/login-route.js";
 import { SessionAuthenticationMiddleware } from "./app/http/session-authentication-middleware.js";
-import { SessionRoute } from "./app/http/sessions/session-route.js";
 import { SignInRoute } from "./app/http/sign-in/sign-in-route.js";
-import { TokensRoute } from "./app/http/tokens/tokens-route.js";
 import { BetterAuthEndpointsRepo } from "./data/auth-endpoints/auth-endpoints-repo.js";
 import { BetterAuthDevicesRepo } from "./data/devices/devices-repo.js";
 import { BetterAuthSessionsRepo } from "./data/sessions/sessions-repo.js";
 import { BetterAuthSignInRepo } from "./data/sign-in/sign-in-repo.js";
-import { BetterAuthTokensRepo } from "./data/tokens/tokens-repo.js";
 import { BetterAuthUsersRepo } from "./data/users/users-repo.js";
 import { PostgresBetterAuthSource } from "./data/sources/better-auth/better-auth-source.js";
 import { PostgresDbSource } from "./data/sources/db/db-source.js";
 import { ForwardAuthEndpointUseCaseImpl } from "./domain/auth-endpoints/use-cases/forward-auth-endpoint-use-case.js";
 import { ListDevicesUseCaseImpl } from "./domain/devices/use-cases/list-devices-use-case.js";
 import { RevokeDeviceUseCaseImpl } from "./domain/devices/use-cases/revoke-device-use-case.js";
-import { GetCurrentSessionUseCaseImpl } from "./domain/sessions/use-cases/get-current-session-use-case.js";
 import { ResolveSessionCallerUseCaseImpl } from "./domain/sessions/use-cases/resolve-session-caller-use-case.js";
-import { CompleteSignInUseCaseImpl } from "./domain/sign-in/use-cases/complete-sign-in-use-case.js";
-import { SignOutUseCaseImpl } from "./domain/sign-in/use-cases/sign-out-use-case.js";
 import { StartSignInUseCaseImpl } from "./domain/sign-in/use-cases/start-sign-in-use-case.js";
-import { GetJwksUseCaseImpl } from "./domain/tokens/use-cases/get-jwks-use-case.js";
-import { IssueAccessTokenUseCaseImpl } from "./domain/tokens/use-cases/issue-access-token-use-case.js";
 import { BanUserUseCaseImpl } from "./domain/users/use-cases/ban-user-use-case.js";
 import { BootstrapAdminsUseCaseImpl } from "./domain/users/use-cases/bootstrap-admins-use-case.js";
 import type { BootstrapAdminsUseCase } from "./domain/users/use-cases/bootstrap-admins-use-case.js";
@@ -69,7 +61,6 @@ export function createDependencies(config: AppConfig): Dependencies {
   const signInRepo = new BetterAuthSignInRepo(betterAuth);
   const usersRepo = new BetterAuthUsersRepo(betterAuth);
   const sessionsRepo = new BetterAuthSessionsRepo(betterAuth);
-  const tokensRepo = new BetterAuthTokensRepo(betterAuth);
   const devicesRepo = new BetterAuthDevicesRepo(betterAuth);
   const authEndpointsRepo = new BetterAuthEndpointsRepo(betterAuth);
   const { authRepo } = createAuthData({
@@ -88,15 +79,7 @@ export function createDependencies(config: AppConfig): Dependencies {
     parentDomain: config.cookieDomain,
     fallback: config.baseUrl,
   });
-  const completeSignIn = new CompleteSignInUseCaseImpl(signInRepo);
-  const signOut = new SignOutUseCaseImpl(signInRepo);
   const bootstrapAdmins = new BootstrapAdminsUseCaseImpl(usersRepo);
-  const getCurrentSession = new GetCurrentSessionUseCaseImpl(sessionsRepo);
-  const getJwks = new GetJwksUseCaseImpl(tokensRepo);
-  const issueAccessToken = new IssueAccessTokenUseCaseImpl(
-    sessionsRepo,
-    tokensRepo,
-  );
   const listUsers = new ListUsersUseCaseImpl(usersRepo, assertCan);
   const banUser = new BanUserUseCaseImpl(usersRepo, assertCan);
   const listDevices = new ListDevicesUseCaseImpl(devicesRepo, assertCan);
@@ -111,10 +94,8 @@ export function createDependencies(config: AppConfig): Dependencies {
     authentication: new SessionAuthenticationMiddleware(resolveSessionCaller),
     publicRoutes: [
       new HealthRoute(() => db.ping()),
-      new SignInRoute(startSignIn, completeSignIn, signOut),
+      new SignInRoute(startSignIn),
       new LoginRoute(startSignIn),
-      new SessionRoute(getCurrentSession),
-      new TokensRoute(getJwks, issueAccessToken),
       new AuthEndpointsRoute(forwardAuthEndpoint),
     ],
     routes: [

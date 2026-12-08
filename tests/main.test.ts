@@ -132,7 +132,7 @@ describe("main", () => {
     await service.stop();
   });
 
-  it("answers a token request without a session cookie with a 401 problem", async () => {
+  it("answers a token request without a session cookie with 401", async () => {
     const service = await main(env);
 
     const response = await fetch(
@@ -140,9 +140,6 @@ describe("main", () => {
     );
 
     expect(response.status).toBe(401);
-    expect(response.headers.get("content-type")).toBe(
-      "application/problem+json",
-    );
     await service.stop();
   });
 

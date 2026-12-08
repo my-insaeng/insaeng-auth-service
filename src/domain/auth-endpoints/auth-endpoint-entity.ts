@@ -15,6 +15,11 @@ export const authEndpoints: readonly AuthEndpoint[] = [
   { method: "GET", path: "/api/auth/device" },
   { method: "POST", path: "/api/auth/device/approve" },
   { method: "POST", path: "/api/auth/device/deny" },
+  { method: "GET", path: "/api/auth/callback/google" },
+  { method: "POST", path: "/api/auth/sign-out" },
+  { method: "GET", path: "/api/auth/get-session" },
+  { method: "GET", path: "/api/auth/jwks" },
+  { method: "GET", path: "/api/auth/token" },
 ];
 
 export function findAuthEndpoint(

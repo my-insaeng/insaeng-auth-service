@@ -10,17 +10,10 @@ import {
 } from "../../../../src/app/http/http-server.js";
 import { SignInRoute } from "../../../../src/app/http/sign-in/sign-in-route.js";
 import type { SignInRedirect } from "../../../../src/domain/sign-in/sign-in-entity.js";
-import { CompleteSignInUseCaseImpl } from "../../../../src/domain/sign-in/use-cases/complete-sign-in-use-case.js";
-import { SignOutUseCaseImpl } from "../../../../src/domain/sign-in/use-cases/sign-out-use-case.js";
 import type {
   StartSignInInput,
   StartSignInUseCase,
 } from "../../../../src/domain/sign-in/use-cases/start-sign-in-use-case.js";
-import {
-  completedRedirect,
-  RecordingSignInRepo,
-  signedOut,
-} from "../../../support/sign-in/fake-repo.js";
 
 const googleUrl = "https://accounts.google.com/o/oauth2/v2/auth?state=abc";
 const stateCookie = "__Secure-better-auth.state=abc; Path=/; HttpOnly; Secure";
@@ -50,18 +43,13 @@ class RecordingStartSignIn implements StartSignInUseCase {
 
 function buildApp() {
   const startSignIn = new RecordingStartSignIn();
-  const repo = new RecordingSignInRepo();
-  const route = new SignInRoute(
-    startSignIn,
-    new CompleteSignInUseCaseImpl(repo),
-    new SignOutUseCaseImpl(repo),
-  );
+  const route = new SignInRoute(startSignIn);
   const server = new HonoHttpServer({
     logger: pino({ level: "silent" }),
     authentication: new RejectingAuthentication(),
     publicRoutes: [route],
   });
-  return { app: server.app, startSignIn, repo };
+  return { app: server.app, startSignIn };
 }
 
 function postSignIn(app: OpenAPIHono, body: unknown) {
@@ -110,40 +98,6 @@ describe("SignInRoute", () => {
       "application/problem+json",
     );
     expect(startSignIn.inputs).toHaveLength(0);
-  });
-
-  it("completes the Google callback with the request's cookies and redirects with every cookie set", async () => {
-    const { app, repo } = buildApp();
-    const cookie = "__Secure-better-auth.state=abc.sig; other=1";
-
-    const response = await app.request(
-      "/api/auth/callback/google?code=code-1&state=abc&scope=email",
-      { headers: { Cookie: cookie } },
-    );
-
-    expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe(completedRedirect.location);
-    expect(response.headers.getSetCookie()).toEqual(
-      completedRedirect.setCookies,
-    );
-    expect(repo.completions).toEqual([
-      { provider: "google", cookie, query: { code: "code-1", state: "abc" } },
-    ]);
-  });
-
-  it("signs out the browser session and expires its cookies without credentials", async () => {
-    const { app, repo } = buildApp();
-    const cookie = "__Secure-better-auth.session_token=xyz.sig";
-
-    const response = await app.request("/api/auth/sign-out", {
-      method: "POST",
-      headers: { Cookie: cookie },
-    });
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ success: true });
-    expect(response.headers.getSetCookie()).toEqual(signedOut.setCookies);
-    expect(repo.signOuts).toEqual([cookie]);
   });
 
   it.each([
