@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { createAuth } from "@insaeng/auth";
+import pg from "pg";
 import pino from "pino";
 import type { Logger } from "pino";
 import type { AppConfig } from "./app/app-config.js";
@@ -27,9 +28,13 @@ export function createDependencies(config: AppConfig): Dependencies {
     audience: config.authAudience,
     authzDir,
   });
+  const pool = new pg.Pool({ connectionString: config.databaseUrl });
+  pool.on("error", (err) => {
+    logger.warn({ err }, "idle database client failed");
+  });
 
   // Data
-  const db = new PostgresDbSource({ databaseUrl: config.databaseUrl, logger });
+  const db = new PostgresDbSource({ pool });
 
   // Domain
 
@@ -40,5 +45,5 @@ export function createDependencies(config: AppConfig): Dependencies {
     publicRoutes: [new HealthRoute(() => db.ping())],
   });
 
-  return { logger, app: server.app, close: () => db.close() };
+  return { logger, app: server.app, close: () => pool.end() };
 }

@@ -1,2 +1,3 @@
 pnpm-lock.yaml linguist-generated=true -diff
 src/domain/authz/authz-entity.ts linguist-generated=true
+schema/better-auth.sql linguist-generated=true
