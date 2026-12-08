@@ -18,6 +18,10 @@ import {
   type JWSHeaderParameters,
 } from "jose";
 import type pg from "pg";
+import type { GrantSubject } from "../../../domain/grants/grant-entity.js";
+import type { PrincipalRolesRepo } from "../../../domain/grants/principal-roles-repo.js";
+import { PostgresPrincipalRolesRepo } from "../../grants/principal-roles-repo.js";
+import { PostgresDbSource } from "../db/db-source.js";
 import {
   type ClientJwks,
   InsaengPluginSource,
@@ -44,6 +48,26 @@ export interface BetterAuthSourceOptions {
   systemUserId?: string;
 }
 
+interface AccessTokenClaimsInput {
+  user?: { id: string } | null;
+  client: { clientId: string };
+  resources?: string[];
+}
+
+function principalAccessTokenClaims(principalRoles: PrincipalRolesRepo) {
+  return async ({ user, client, resources }: AccessTokenClaimsInput) => {
+    const app = resources?.length === 1 ? resources[0] : undefined;
+    if (app === undefined) {
+      return {};
+    }
+    const subject: GrantSubject = user
+      ? { kind: "user", id: user.id }
+      : { kind: "client", id: client.clientId };
+    const granted = await principalRoles.rolesFor({ subject, app });
+    return { ...granted };
+  };
+}
+
 function createBetterAuth(
   config: BetterAuthSourceOptions,
   userEvents: EventEmitter,
@@ -51,6 +75,9 @@ function createBetterAuth(
   const systemUserId = config.systemUserId ?? defaultSystemUserId;
   const isSystemUser = ({ user }: { user?: { id: string } }) =>
     user?.id === systemUserId;
+  const principalRoles = new PostgresPrincipalRolesRepo(
+    new PostgresDbSource({ pool: config.pool }),
+  );
 
   const auth = betterAuth({
     baseURL: config.baseUrl,
@@ -132,6 +159,11 @@ function createBetterAuth(
         resourcePrivileges: isSystemUser,
         clientReference: () => registryClientReference,
         generateClientId: () => requestedClientId.getStore() ?? randomUUID(),
+        extensions: [
+          {
+            claims: { accessToken: principalAccessTokenClaims(principalRoles) },
+          },
+        ],
       }),
       oauthDeviceAuthorization(),
       new InsaengPluginSource({ systemUserId }),
