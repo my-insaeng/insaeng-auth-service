@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PostgresGrantsRepo } from "../../../src/data/grants/grants-repo.js";
+import { PostgresPrincipalRolesSource } from "../../../src/data/sources/db/principal-roles-source.js";
 import { PostgresPrincipalRolesRepo } from "../../../src/data/grants/principal-roles-repo.js";
 import { ProviderRegistryStoreRepo } from "../../../src/data/registry/registry-store-repo.js";
 import { PostgresDbSource } from "../../../src/data/sources/db/db-source.js";
@@ -26,7 +27,9 @@ const registry = new ProviderRegistryStoreRepo(
   db,
 );
 const grants = new PostgresGrantsRepo(db);
-const repo = new PostgresPrincipalRolesRepo(db);
+const repo = new PostgresPrincipalRolesRepo(
+  new PostgresPrincipalRolesSource(db),
+);
 
 async function seed({
   users = [],

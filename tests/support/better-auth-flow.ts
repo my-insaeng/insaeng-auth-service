@@ -5,6 +5,8 @@ import { UnsecuredJWT } from "jose";
 import pg from "pg";
 import { afterAll, vi } from "vitest";
 import { PostgresBetterAuthSource } from "../../src/data/sources/better-auth/better-auth-source.js";
+import { PostgresPrincipalRolesSource } from "../../src/data/sources/db/principal-roles-source.js";
+import { PostgresDbSource } from "../../src/data/sources/db/db-source.js";
 import { NodePgMigrationSource } from "../../src/data/sources/db/migration-source.js";
 import { freshDatabase } from "./fresh-database.js";
 
@@ -34,8 +36,12 @@ export async function migratedPool(): Promise<pg.Pool> {
 export async function migratedBetterAuthSource(
   pool?: pg.Pool,
 ): Promise<PostgresBetterAuthSource> {
+  const sourcePool = pool ?? (await migratedPool());
   return new PostgresBetterAuthSource({
-    pool: pool ?? (await migratedPool()),
+    pool: sourcePool,
+    principalRoles: new PostgresPrincipalRolesSource(
+      new PostgresDbSource({ pool: sourcePool }),
+    ),
     baseUrl: flowBaseUrl,
     secret: "test-secret-that-is-at-least-32-characters-long",
     googleClientId: "google-client-id",

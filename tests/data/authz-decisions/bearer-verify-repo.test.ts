@@ -8,6 +8,8 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LocalBearerVerifyRepo } from "../../../src/data/authz-decisions/bearer-verify-repo.js";
 import { PostgresBetterAuthSource } from "../../../src/data/sources/better-auth/better-auth-source.js";
+import { PostgresPrincipalRolesSource } from "../../../src/data/sources/db/principal-roles-source.js";
+import { PostgresDbSource } from "../../../src/data/sources/db/db-source.js";
 import { BetterAuthTokenMinterRepo } from "../../../src/data/tokens/token-minter-repo.js";
 import type { AccessTokenClaims } from "../../../src/domain/tokens/token-entity.js";
 import {
@@ -41,8 +43,12 @@ function mint(claims: AccessTokenClaims = aliceClaims): Promise<string> {
 }
 
 function sourceWithIssuer(baseUrl: string): PostgresBetterAuthSource {
+  const pool = source.auth.options.database;
   return new PostgresBetterAuthSource({
-    pool: source.auth.options.database,
+    pool,
+    principalRoles: new PostgresPrincipalRolesSource(
+      new PostgresDbSource({ pool }),
+    ),
     baseUrl,
     secret: "test-secret-that-is-at-least-32-characters-long",
     googleClientId: "google-client-id",

@@ -36,6 +36,7 @@ import { BetterAuthTokenMinterRepo } from "./data/tokens/token-minter-repo.js";
 import { BetterAuthUsersRepo } from "./data/users/users-repo.js";
 import { PostgresBetterAuthSource } from "./data/sources/better-auth/better-auth-source.js";
 import { PostgresDbSource } from "./data/sources/db/db-source.js";
+import { PostgresPrincipalRolesSource } from "./data/sources/db/principal-roles-source.js";
 import { ClientNodeKubernetesSource } from "./data/sources/kubernetes/kubernetes-source.js";
 import { ForwardAuthEndpointUseCaseImpl } from "./domain/auth-endpoints/use-cases/forward-auth-endpoint-use-case.js";
 import { GetDiscoveryMetadataUseCaseImpl } from "./domain/auth-endpoints/use-cases/get-discovery-metadata-use-case.js";
@@ -80,6 +81,7 @@ export function createDependencies(config: AppConfig): Dependencies {
 
   // Data
   const db = new PostgresDbSource({ pool });
+  const principalRolesSource = new PostgresPrincipalRolesSource(db);
   const betterAuth = new PostgresBetterAuthSource({
     pool,
     baseUrl: config.baseUrl,
@@ -87,6 +89,7 @@ export function createDependencies(config: AppConfig): Dependencies {
     googleClientId: config.googleClientId,
     googleClientSecret: config.googleClientSecret,
     cookieDomain: config.cookieDomain,
+    principalRoles: principalRolesSource,
   });
   const signInRepo = new BetterAuthSignInRepo(betterAuth);
   const usersRepo = new BetterAuthUsersRepo(betterAuth);
@@ -94,7 +97,9 @@ export function createDependencies(config: AppConfig): Dependencies {
   const devicesRepo = new BetterAuthDevicesRepo(betterAuth);
   const authEndpointsRepo = new BetterAuthEndpointsRepo(betterAuth);
   const grantsRepo = new PostgresGrantsRepo(db);
-  const principalRolesRepo = new PostgresPrincipalRolesRepo(db);
+  const principalRolesRepo = new PostgresPrincipalRolesRepo(
+    principalRolesSource,
+  );
   const registryStoreRepo = new ProviderRegistryStoreRepo(betterAuth, db);
   const registryStatusRepo = new InMemoryRegistryStatusRepo();
   const declaredRegistryRepo = new KubernetesDeclaredRegistryRepo(

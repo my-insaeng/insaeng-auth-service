@@ -18,10 +18,7 @@ import {
   type JWSHeaderParameters,
 } from "jose";
 import type pg from "pg";
-import type { GrantSubject } from "../../../domain/grants/grant-entity.js";
-import type { PrincipalRolesRepo } from "../../../domain/grants/principal-roles-repo.js";
-import { PostgresPrincipalRolesRepo } from "../../grants/principal-roles-repo.js";
-import { PostgresDbSource } from "../db/db-source.js";
+import type { PrincipalRolesSource } from "../db/principal-roles-source.js";
 import {
   type ClientJwks,
   InsaengPluginSource,
@@ -45,6 +42,7 @@ export interface BetterAuthSourceOptions {
   googleClientId: string;
   googleClientSecret: string;
   cookieDomain: string;
+  principalRoles: PrincipalRolesSource;
   systemUserId?: string;
 }
 
@@ -54,16 +52,17 @@ interface AccessTokenClaimsInput {
   resources?: string[];
 }
 
-function principalAccessTokenClaims(principalRoles: PrincipalRolesRepo) {
+function principalAccessTokenClaims(principalRoles: PrincipalRolesSource) {
   return async ({ user, client, resources }: AccessTokenClaimsInput) => {
     const app = resources?.length === 1 ? resources[0] : undefined;
     if (app === undefined) {
       return {};
     }
-    const subject: GrantSubject = user
-      ? { kind: "user", id: user.id }
-      : { kind: "client", id: client.clientId };
-    const granted = await principalRoles.rolesFor({ subject, app });
+    const granted = await principalRoles.rolesFor(
+      user
+        ? { subjectKind: "user", subjectId: user.id, app }
+        : { subjectKind: "client", subjectId: client.clientId, app },
+    );
     return { ...granted };
   };
 }
@@ -75,9 +74,6 @@ function createBetterAuth(
   const systemUserId = config.systemUserId ?? defaultSystemUserId;
   const isSystemUser = ({ user }: { user?: { id: string } }) =>
     user?.id === systemUserId;
-  const principalRoles = new PostgresPrincipalRolesRepo(
-    new PostgresDbSource({ pool: config.pool }),
-  );
 
   const auth = betterAuth({
     baseURL: config.baseUrl,
@@ -161,7 +157,9 @@ function createBetterAuth(
         generateClientId: () => requestedClientId.getStore() ?? randomUUID(),
         extensions: [
           {
-            claims: { accessToken: principalAccessTokenClaims(principalRoles) },
+            claims: {
+              accessToken: principalAccessTokenClaims(config.principalRoles),
+            },
           },
         ],
       }),
