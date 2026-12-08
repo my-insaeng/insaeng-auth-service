@@ -11,8 +11,27 @@ import {
   VerifyRequestUseCaseImpl,
   type VerifyRequestInput,
 } from "../../../../src/domain/authz-decisions/use-cases/verify-request-use-case.js";
+import type { AccessTokenClaims } from "../../../../src/domain/tokens/token-entity.js";
+import type {
+  BuildClaimsInput,
+  BuildClaimsUseCase,
+} from "../../../../src/domain/tokens/use-cases/build-claims-use-case.js";
+import { FakeTokenMinterRepo } from "../../../support/tokens/fake-repo.js";
 
 const notes = "https://notes.apps.jaewonyang.com";
+const aliceClaims: AccessTokenClaims = {
+  sub: "alice",
+  aud: notes,
+  roles: ["reader"],
+  email: "alice@example.com",
+  name: "Alice",
+};
+const sessionAllow: AuthzDecision = {
+  outcome: "allow",
+  app: notes,
+  credential: "session",
+  principal: { kind: "user", id: "alice", roles: ["reader"] },
+};
 const bearerAllow: AuthzDecision = {
   outcome: "allow",
   app: notes,
@@ -31,15 +50,36 @@ class StubDecideAuthzUseCase implements DecideAuthzUseCase {
   }
 }
 
-function buildVerifyRequest(decision: AuthzDecision) {
+class StubBuildClaimsUseCase implements BuildClaimsUseCase {
+  readonly inputs: BuildClaimsInput[] = [];
+
+  constructor(private readonly claims: AccessTokenClaims | undefined) {}
+
+  execute(input: BuildClaimsInput): Promise<AccessTokenClaims | undefined> {
+    this.inputs.push(input);
+    return Promise.resolve(this.claims);
+  }
+}
+
+function buildVerifyRequest(
+  decision: AuthzDecision,
+  claims: AccessTokenClaims | null = aliceClaims,
+) {
   const decideAuthz = new StubDecideAuthzUseCase(decision);
-  const verifyRequest = new VerifyRequestUseCaseImpl(decideAuthz, {
-    loginUrl: "https://auth.apps.jaewonyang.com/login",
-    redirectRule: {
-      parentDomain: "apps.jaewonyang.com",
-      fallback: "https://auth.apps.jaewonyang.com",
+  const buildClaims = new StubBuildClaimsUseCase(claims ?? undefined);
+  const tokenMinter = new FakeTokenMinterRepo();
+  const verifyRequest = new VerifyRequestUseCaseImpl(
+    decideAuthz,
+    buildClaims,
+    tokenMinter,
+    {
+      loginUrl: "https://auth.apps.jaewonyang.com/login",
+      redirectRule: {
+        parentDomain: "apps.jaewonyang.com",
+        fallback: "https://auth.apps.jaewonyang.com",
+      },
     },
-  });
+  );
   const verify = (input: Partial<VerifyRequestInput> = {}) =>
     verifyRequest.execute({
       host: "notes.apps.jaewonyang.com",
@@ -52,7 +92,7 @@ function buildVerifyRequest(decision: AuthzDecision) {
       secFetchSiteHeader: undefined,
       ...input,
     });
-  return { decideAuthz, verify };
+  return { decideAuthz, buildClaims, tokenMinter, verify };
 }
 
 function denial(reason: AuthzDenialReason): AuthzDecision {
@@ -77,22 +117,79 @@ describe("VerifyRequestUseCaseImpl", () => {
   });
 
   it("passes an allowed bearer token through unchanged", async () => {
-    const { verify } = buildVerifyRequest(bearerAllow);
+    const { tokenMinter, verify } = buildVerifyRequest(bearerAllow);
 
     await expect(
       verify({ method: "POST", authorizationHeader: "bearer  t-1 " }),
     ).resolves.toEqual({ outcome: "pass", authorization: "bearer  t-1 " });
+    expect(tokenMinter.minted).toEqual([]);
   });
 
-  it("does not pass an allowed session yet", async () => {
-    const { verify } = buildVerifyRequest({
-      ...bearerAllow,
-      credential: "session",
-    });
+  it("mints a five-minute token for an allowed session", async () => {
+    const { buildClaims, tokenMinter, verify } =
+      buildVerifyRequest(sessionAllow);
 
-    await expect(verify({ cookieHeader: "c=1" })).rejects.toThrow(
-      "Session pass-through is not supported yet",
+    await expect(verify({ cookieHeader: "c=1" })).resolves.toEqual({
+      outcome: "pass",
+      authorization: "Bearer minted-for-alice",
+    });
+    expect(buildClaims.inputs).toEqual([
+      { subject: { kind: "user", id: "alice" }, app: notes },
+    ]);
+    expect(tokenMinter.minted).toEqual([
+      { claims: aliceClaims, lifetimeSeconds: 300 },
+    ]);
+  });
+
+  it.each(["HEAD", "OPTIONS", "get"])(
+    "skips the CSRF check for a %s session request",
+    async (method) => {
+      const { verify } = buildVerifyRequest(sessionAllow);
+
+      await expect(verify({ method })).resolves.toMatchObject({
+        outcome: "pass",
+      });
+    },
+  );
+
+  it.each([
+    { originHeader: "https://notes.apps.jaewonyang.com" },
+    { originHeader: "HTTPS://Notes.apps.jaewonyang.com " },
+    { secFetchSiteHeader: "same-origin" },
+  ])("passes an unsafe session request from the app: %o", async (headers) => {
+    const { verify } = buildVerifyRequest(sessionAllow);
+
+    await expect(verify({ method: "POST", ...headers })).resolves.toMatchObject(
+      { outcome: "pass" },
     );
+  });
+
+  it.each([
+    { method: "DELETE" },
+    { method: "DELETE", originHeader: "https://evil.example.com" },
+    { method: "DELETE", originHeader: "https://todo.apps.jaewonyang.com" },
+    { method: "DELETE", originHeader: "null" },
+    { method: "DELETE", secFetchSiteHeader: "same-site" },
+    { method: "DELETE", secFetchSiteHeader: "cross-site" },
+    { method: undefined },
+  ])("denies a cross-site unsafe session request: %o", async (headers) => {
+    const { tokenMinter, verify } = buildVerifyRequest(sessionAllow);
+
+    await expect(verify(headers)).resolves.toEqual({
+      outcome: "deny",
+      status: 403,
+      reason: "cross_site_request",
+    });
+    expect(tokenMinter.minted).toEqual([]);
+  });
+
+  it("treats a session whose user has no claims as no live session", async () => {
+    const { tokenMinter, verify } = buildVerifyRequest(sessionAllow, null);
+
+    await expect(verify({ acceptHeader: "application/json" })).resolves.toEqual(
+      { outcome: "deny", status: 401, reason: "no_live_session" },
+    );
+    expect(tokenMinter.minted).toEqual([]);
   });
 
   it.each(["no_credentials", "no_live_session"] as const)(
