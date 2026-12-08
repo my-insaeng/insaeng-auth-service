@@ -13,6 +13,8 @@ import { AdminUsersRoute } from "./app/http/admin/admin-users-route.js";
 import { HonoHttpServer } from "./app/http/http-server.js";
 import { StreamPromoteSignedUpAdminsJob } from "./app/jobs/promote-signed-up-admins-job.js";
 import type { PromoteSignedUpAdminsJob } from "./app/jobs/promote-signed-up-admins-job.js";
+import { IntervalRegistrySyncJob } from "./app/jobs/registry-sync-job.js";
+import type { RegistrySyncJob } from "./app/jobs/registry-sync-job.js";
 import type { HttpServer } from "./app/http/http-server.js";
 import { LoginRoute } from "./app/http/login/login-route.js";
 import { SessionAuthenticationMiddleware } from "./app/http/session-authentication-middleware.js";
@@ -23,6 +25,7 @@ import { BetterAuthEndpointsRepo } from "./data/auth-endpoints/auth-endpoints-re
 import { LocalBearerVerifyRepo } from "./data/authz-decisions/bearer-verify-repo.js";
 import { BetterAuthDevicesRepo } from "./data/devices/devices-repo.js";
 import { PostgresGrantsRepo } from "./data/grants/grants-repo.js";
+import { KubernetesDeclaredRegistryRepo } from "./data/registry/declared-registry-repo.js";
 import { InMemoryRegistryStatusRepo } from "./data/registry/registry-status-repo.js";
 import { ProviderRegistryStoreRepo } from "./data/registry/registry-store-repo.js";
 import { BetterAuthSessionsRepo } from "./data/sessions/sessions-repo.js";
@@ -31,6 +34,7 @@ import { BetterAuthTokenMinterRepo } from "./data/tokens/token-minter-repo.js";
 import { BetterAuthUsersRepo } from "./data/users/users-repo.js";
 import { PostgresBetterAuthSource } from "./data/sources/better-auth/better-auth-source.js";
 import { PostgresDbSource } from "./data/sources/db/db-source.js";
+import { ClientNodeKubernetesSource } from "./data/sources/kubernetes/kubernetes-source.js";
 import { ForwardAuthEndpointUseCaseImpl } from "./domain/auth-endpoints/use-cases/forward-auth-endpoint-use-case.js";
 import { GetDiscoveryMetadataUseCaseImpl } from "./domain/auth-endpoints/use-cases/get-discovery-metadata-use-case.js";
 import { DecideAuthzUseCaseImpl } from "./domain/authz-decisions/use-cases/decide-authz-use-case.js";
@@ -40,6 +44,8 @@ import { RevokeDeviceUseCaseImpl } from "./domain/devices/use-cases/revoke-devic
 import { ListInertGrantsUseCaseImpl } from "./domain/grants/use-cases/list-inert-grants-use-case.js";
 import { RolesForPrincipalUseCaseImpl } from "./domain/grants/use-cases/roles-for-principal-use-case.js";
 import { ReadRegistryStatusUseCaseImpl } from "./domain/registry/use-cases/read-registry-status-use-case.js";
+import { RunRegistrySyncUseCaseImpl } from "./domain/registry/use-cases/run-registry-sync-use-case.js";
+import { SyncRegistryUseCaseImpl } from "./domain/registry/use-cases/sync-registry-use-case.js";
 import { ResolveSessionCallerUseCaseImpl } from "./domain/sessions/use-cases/resolve-session-caller-use-case.js";
 import { StartSignInUseCaseImpl } from "./domain/sign-in/use-cases/start-sign-in-use-case.js";
 import { BuildClaimsUseCaseImpl } from "./domain/tokens/use-cases/build-claims-use-case.js";
@@ -56,6 +62,7 @@ export interface Dependencies {
   app: OpenAPIHono;
   bootstrapAdmins: BootstrapAdminsUseCase;
   promoteSignedUpAdminsJob: PromoteSignedUpAdminsJob;
+  registrySyncJob: RegistrySyncJob;
   close: () => Promise<void>;
 }
 
@@ -85,6 +92,9 @@ export function createDependencies(config: AppConfig): Dependencies {
   const grantsRepo = new PostgresGrantsRepo(db);
   const registryStoreRepo = new ProviderRegistryStoreRepo(betterAuth, db);
   const registryStatusRepo = new InMemoryRegistryStatusRepo();
+  const declaredRegistryRepo = new KubernetesDeclaredRegistryRepo(
+    new ClientNodeKubernetesSource(),
+  );
   const bearerVerifyRepo = new LocalBearerVerifyRepo({
     source: betterAuth,
     issuer: config.baseUrl,
@@ -143,6 +153,15 @@ export function createDependencies(config: AppConfig): Dependencies {
     listInertGrants,
     assertCan,
   );
+  const runRegistrySync = new RunRegistrySyncUseCaseImpl(
+    new SyncRegistryUseCaseImpl(
+      declaredRegistryRepo,
+      registryStoreRepo,
+      listInertGrants,
+    ),
+    declaredRegistryRepo,
+    registryStatusRepo,
+  );
   const verifyRequest = new VerifyRequestUseCaseImpl(
     decideAuthz,
     buildClaims,
@@ -179,12 +198,17 @@ export function createDependencies(config: AppConfig): Dependencies {
     promoteSignedUpAdmins,
     { adminEmails: config.bootstrapAdminEmails, logger },
   );
+  const registrySyncJob = new IntervalRegistrySyncJob(runRegistrySync, {
+    intervalSeconds: config.registrySyncIntervalSeconds,
+    logger,
+  });
 
   return {
     logger,
     app: server.app,
     bootstrapAdmins,
     promoteSignedUpAdminsJob,
+    registrySyncJob,
     close: () => pool.end(),
   };
 }
