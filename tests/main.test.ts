@@ -151,6 +151,24 @@ describe("main", () => {
     await service.stop();
   });
 
+  it("signs out over HTTP and expires the session cookies", async () => {
+    const service = await main(env);
+
+    const response = await fetch(
+      `http://localhost:${String(service.port)}/api/auth/sign-out`,
+      { method: "POST" },
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ success: true });
+    expect(response.headers.getSetCookie()).toEqual(
+      expect.arrayContaining([
+        "__Secure-better-auth.session_token=; Max-Age=0; Domain=apps.insaeng.test; Path=/; HttpOnly; Secure; SameSite=Lax",
+      ]),
+    );
+    await service.stop();
+  });
+
   it("keeps serving after an idle database client fails", async () => {
     const service = await main(env);
     const readyz = `http://localhost:${String(service.port)}/readyz`;

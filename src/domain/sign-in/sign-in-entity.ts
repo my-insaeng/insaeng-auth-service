@@ -16,3 +16,7 @@ export interface SignInCallback {
   cookie: string | undefined;
   query: Readonly<Record<string, string | undefined>>;
 }
+
+export interface SignOutResult {
+  setCookies: readonly string[];
+}

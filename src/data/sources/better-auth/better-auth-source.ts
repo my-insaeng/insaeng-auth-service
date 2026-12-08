@@ -163,6 +163,7 @@ export interface BetterAuthSource {
   handler(request: Request): Promise<Response>;
   signInSocial(signIn: BetterAuthSocialSignIn): Promise<BetterAuthRedirect>;
   callbackOAuth(callback: BetterAuthOAuthCallback): Promise<BetterAuthRedirect>;
+  signOut(headers: Headers): Promise<string[]>;
   getSession(headers: Headers): Promise<BetterAuthSession | null>;
   getSessionWithCookies(
     headers: Headers,
@@ -239,6 +240,14 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
       );
     }
     return { url, setCookies: response.headers.getSetCookie() };
+  }
+
+  async signOut(headers: Headers): Promise<string[]> {
+    const { headers: responseHeaders } = await this.auth.api.signOut({
+      headers,
+      returnHeaders: true,
+    });
+    return responseHeaders.getSetCookie();
   }
 
   getSession(headers: Headers): Promise<BetterAuthSession | null> {
