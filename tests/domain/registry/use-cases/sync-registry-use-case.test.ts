@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type {
   App,
   Client,
+  SyncStatus,
 } from "../../../../src/domain/registry/registry-entity.js";
 import { ListInertGrantsUseCaseImpl } from "../../../../src/domain/grants/use-cases/list-inert-grants-use-case.js";
 import { SyncRegistryUseCaseImpl } from "../../../../src/domain/registry/use-cases/sync-registry-use-case.js";
@@ -18,7 +19,7 @@ import {
   FakeGrantsRepo,
 } from "../../../support/grants/fake-repo.js";
 
-const ready = { outcome: "ready", inertGrants: 0 };
+const ready = { outcome: "ready", inertGrants: 0 } as const;
 
 class RecordingRegistryStoreRepo extends FakeRegistryStoreRepo {
   readonly writes: string[] = [];
@@ -290,6 +291,68 @@ describe("SyncRegistryUseCaseImpl", () => {
       reason: "ConflictedApp",
     });
     expect(store.clients.size).toBe(0);
+  });
+
+  it("reports clients whose change the store refuses and syncs the rest", async () => {
+    const callback = "com.jaewonyang.insaeng:/callback";
+    const writerGrant = {
+      app: "https://notes.apps.jaewonyang.com",
+      roles: ["writer"],
+    };
+    const storedCli = aClient({ grants: [writerGrant] });
+    const { store, sync } = setUp(
+      [
+        [aDeclaredApp()],
+        [
+          aDeclaredClient({
+            type: "service",
+            grants: [{ app: "notes", roles: ["writer"] }],
+          }),
+          aDeclaredClient({ name: "notes-web", redirectUris: [] }),
+          aDeclaredClient({ name: "notes-ios", grantTypes: ["refresh_token"] }),
+        ],
+      ],
+      {
+        apps: [anApp()],
+        clients: [
+          storedCli,
+          aClient({ id: "notes-web", redirectUris: [callback] }),
+        ],
+      },
+    );
+
+    const { clients } = await sync.execute();
+
+    expect(clients).toEqual(
+      new Map<string, SyncStatus>([
+        [
+          "insaeng-cli",
+          {
+            outcome: "conflict",
+            reason: "ClientTypeChange",
+            message:
+              "Client insaeng-cli cannot change from public to service in place; declare it under a new name",
+            inertGrants: 1,
+          },
+        ],
+        [
+          "notes-web",
+          {
+            outcome: "conflict",
+            reason: "RedirectUrisRequired",
+            message:
+              "Client notes-web cannot clear its redirect URIs once it has any; declare at least one",
+            inertGrants: 0,
+          },
+        ],
+        ["notes-ios", ready],
+      ]),
+    );
+    expect(store.clients.get("insaeng-cli")).toEqual(storedCli);
+    expect(store.clients.get("notes-web")?.redirectUris).toEqual([callback]);
+    expect(store.clients.get("notes-ios")).toEqual(
+      aClient({ id: "notes-ios", grantTypes: ["refresh_token"] }),
+    );
   });
 
   it("writes nothing on a second run", async () => {

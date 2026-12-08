@@ -3,6 +3,7 @@ import type { ListInertGrantsUseCase } from "../../grants/use-cases/list-inert-g
 import type { DeclaredRegistryRepo } from "../declared-registry-repo.js";
 import {
   appIdentity,
+  ClientChangeRefused,
   type App,
   type Client,
   type DeclaredApp,
@@ -207,7 +208,18 @@ export class SyncRegistryUseCaseImpl implements SyncRegistryUseCase {
         enabled: true,
       };
       if (!isDeepStrictEqual(storedById.get(client.id), client)) {
-        await this.store.upsertClient(client);
+        try {
+          await this.store.upsertClient(client);
+        } catch (error) {
+          if (!(error instanceof ClientChangeRefused)) {
+            throw error;
+          }
+          statuses.set(
+            declaredClient.name,
+            conflict(error.reason, error.message),
+          );
+          continue;
+        }
       }
       statuses.set(declaredClient.name, ready);
     }
