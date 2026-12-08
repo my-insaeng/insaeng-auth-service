@@ -79,3 +79,38 @@ export function appIdentity(host: string): string {
     .replace(/[/.]+$/, "");
   return `https://${normalisedHost}`;
 }
+
+export type ClientChangeRefusal = "ClientTypeChange" | "RedirectUrisRequired";
+
+export class ClientChangeRefused extends Error {
+  override readonly name = "ClientChangeRefused";
+
+  constructor(
+    readonly clientId: string,
+    readonly reason: ClientChangeRefusal,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export function refusedClientChange(
+  stored: Pick<Client, "type" | "redirectUris">,
+  changed: Client,
+): ClientChangeRefused | null {
+  if (stored.type !== changed.type) {
+    return new ClientChangeRefused(
+      changed.id,
+      "ClientTypeChange",
+      `Client ${changed.id} cannot change from ${stored.type} to ${changed.type} in place; declare it under a new name`,
+    );
+  }
+  if (stored.redirectUris.length > 0 && changed.redirectUris.length === 0) {
+    return new ClientChangeRefused(
+      changed.id,
+      "RedirectUrisRequired",
+      `Client ${changed.id} cannot clear its redirect URIs once it has any; declare at least one`,
+    );
+  }
+  return null;
+}

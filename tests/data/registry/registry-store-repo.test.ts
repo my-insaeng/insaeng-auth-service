@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { ProviderRegistryStoreRepo } from "../../../src/data/registry/registry-store-repo.js";
 import { PostgresDbSource } from "../../../src/data/sources/db/db-source.js";
+import { ClientChangeRefused } from "../../../src/domain/registry/registry-entity.js";
 import {
   migratedBetterAuthSource,
   migratedPool,
@@ -295,12 +296,22 @@ describe("ProviderRegistryStoreRepo clients", () => {
     await expect(repo.listClients()).resolves.toEqual([]);
   });
 
-  it("refuses to change a client's type in place", async () => {
+  it("refuses a client change before writing anything to the provider", async () => {
     await repo.upsertClient(aClient());
+    const before = await source.findOAuthClients(["insaeng-cli"]);
 
     await expect(
-      repo.upsertClient(aServiceClient({ id: "insaeng-cli" })),
-    ).rejects.toThrow("cannot change from public to service");
+      repo.upsertClient(
+        aServiceClient({ id: "insaeng-cli", grants: [], apps: [] }),
+      ),
+    ).rejects.toBeInstanceOf(ClientChangeRefused);
+
+    await expect(source.findOAuthClients(["insaeng-cli"])).resolves.toEqual(
+      before,
+    );
+    await expect(source.listClientResources("insaeng-cli")).resolves.toEqual([
+      "https://notes.apps.jaewonyang.com",
+    ]);
   });
 });
 

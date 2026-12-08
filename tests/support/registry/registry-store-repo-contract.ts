@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { ClientChangeRefused } from "../../../src/domain/registry/registry-entity.js";
 import type { RegistryStoreRepo } from "../../../src/domain/registry/registry-store-repo.js";
 import { aClient, anApp } from "./fake-repos.js";
 
@@ -56,6 +57,43 @@ export function describeRegistryStoreRepoContract(
       await repo.upsertClient(updated);
 
       await expect(repo.listClients()).resolves.toEqual([updated]);
+    });
+
+    it("refuses to change a client's type and keeps the stored client", async () => {
+      await repo.upsertApp(anApp());
+      await repo.upsertClient(aClient());
+
+      const upsert = repo.upsertClient(
+        aClient({
+          type: "service",
+          jwks: [{ kty: "OKP", kid: "key-1", crv: "Ed25519", x: "abc" }],
+        }),
+      );
+
+      await expect(upsert).rejects.toBeInstanceOf(ClientChangeRefused);
+      await expect(upsert).rejects.toMatchObject({
+        clientId: "insaeng-cli",
+        reason: "ClientTypeChange",
+      });
+      await expect(repo.listClients()).resolves.toEqual([aClient()]);
+    });
+
+    it("refuses to clear a client's redirect URIs and keeps the stored client", async () => {
+      const client = aClient({
+        grantTypes: ["authorization_code"],
+        redirectUris: ["com.jaewonyang.insaeng:/callback"],
+      });
+      await repo.upsertApp(anApp());
+      await repo.upsertClient(client);
+
+      const upsert = repo.upsertClient({ ...client, redirectUris: [] });
+
+      await expect(upsert).rejects.toBeInstanceOf(ClientChangeRefused);
+      await expect(upsert).rejects.toMatchObject({
+        clientId: "insaeng-cli",
+        reason: "RedirectUrisRequired",
+      });
+      await expect(repo.listClients()).resolves.toEqual([client]);
     });
 
     it("disables an app and keeps it listed", async () => {

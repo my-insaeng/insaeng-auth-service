@@ -1,10 +1,11 @@
 import { z } from "zod";
-import type {
-  App,
-  AppRole,
-  Client,
-  ClientType,
-  GrantType,
+import {
+  refusedClientChange,
+  type App,
+  type AppRole,
+  type Client,
+  type ClientType,
+  type GrantType,
 } from "../../domain/registry/registry-entity.js";
 import type { RegistryStoreRepo } from "../../domain/registry/registry-store-repo.js";
 import type {
@@ -200,11 +201,11 @@ export class ProviderRegistryStoreRepo implements RegistryStoreRepo {
     const [existing] = await this.betterAuth.findOAuthClients([client.id]);
     if (existing === undefined) {
       await this.createClient(client);
-    } else if (typeOf(existing) !== client.type) {
-      throw new Error(
-        `Client ${client.id} cannot change from ${typeOf(existing)} to ${client.type} in place`,
-      );
     } else {
+      const refusal = refusedClientChange(toClient(existing), client);
+      if (refusal !== null) {
+        throw refusal;
+      }
       await this.betterAuth.updateOAuthClient(client.id, {
         ...toUpdate(client),
         disabled: !client.enabled,

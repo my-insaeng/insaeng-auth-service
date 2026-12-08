@@ -1,10 +1,11 @@
 import type { DeclaredRegistryRepo } from "../../../src/domain/registry/declared-registry-repo.js";
-import type {
-  App,
-  Client,
-  DeclaredApp,
-  DeclaredClient,
-  SyncStatus,
+import {
+  refusedClientChange,
+  type App,
+  type Client,
+  type DeclaredApp,
+  type DeclaredClient,
+  type SyncStatus,
 } from "../../../src/domain/registry/registry-entity.js";
 import type { RegistryStoreRepo } from "../../../src/domain/registry/registry-store-repo.js";
 
@@ -131,6 +132,12 @@ export class FakeRegistryStoreRepo implements RegistryStoreRepo {
   }
 
   upsertClient(client: Client): Promise<void> {
+    const stored = this.clients.get(client.id);
+    const refusal =
+      stored === undefined ? null : refusedClientChange(stored, client);
+    if (refusal !== null) {
+      return Promise.reject(refusal);
+    }
     this.clients.set(client.id, client);
     return Promise.resolve();
   }
