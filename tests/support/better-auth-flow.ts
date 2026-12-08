@@ -18,7 +18,7 @@ const silentLogger = {
   error: () => undefined,
 };
 
-export async function migratedBetterAuthSource(): Promise<PostgresBetterAuthSource> {
+export async function migratedPool(): Promise<pg.Pool> {
   const databaseUrl = await freshDatabase();
   await new NodePgMigrationSource({
     databaseUrl,
@@ -27,8 +27,14 @@ export async function migratedBetterAuthSource(): Promise<PostgresBetterAuthSour
   }).run();
   const pool = new pg.Pool({ connectionString: databaseUrl });
   afterAll(() => pool.end());
+  return pool;
+}
+
+export async function migratedBetterAuthSource(
+  pool?: pg.Pool,
+): Promise<PostgresBetterAuthSource> {
   return new PostgresBetterAuthSource({
-    pool,
+    pool: pool ?? (await migratedPool()),
     baseUrl: flowBaseUrl,
     secret: "test-secret-that-is-at-least-32-characters-long",
     googleClientId: "google-client-id",
