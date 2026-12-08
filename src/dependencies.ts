@@ -16,18 +16,27 @@ import type { HttpServer } from "./app/http/http-server.js";
 import { LoginRoute } from "./app/http/login/login-route.js";
 import { SessionAuthenticationMiddleware } from "./app/http/session-authentication-middleware.js";
 import { SignInRoute } from "./app/http/sign-in/sign-in-route.js";
+import { VerifyRoute } from "./app/http/verify/verify-route.js";
 import { BetterAuthEndpointsRepo } from "./data/auth-endpoints/auth-endpoints-repo.js";
+import { LocalBearerVerifyRepo } from "./data/authz-decisions/bearer-verify-repo.js";
 import { BetterAuthDevicesRepo } from "./data/devices/devices-repo.js";
+import { PostgresGrantsRepo } from "./data/grants/grants-repo.js";
+import { ProviderRegistryStoreRepo } from "./data/registry/registry-store-repo.js";
 import { BetterAuthSessionsRepo } from "./data/sessions/sessions-repo.js";
 import { BetterAuthSignInRepo } from "./data/sign-in/sign-in-repo.js";
+import { BetterAuthTokenMinterRepo } from "./data/tokens/token-minter-repo.js";
 import { BetterAuthUsersRepo } from "./data/users/users-repo.js";
 import { PostgresBetterAuthSource } from "./data/sources/better-auth/better-auth-source.js";
 import { PostgresDbSource } from "./data/sources/db/db-source.js";
 import { ForwardAuthEndpointUseCaseImpl } from "./domain/auth-endpoints/use-cases/forward-auth-endpoint-use-case.js";
+import { DecideAuthzUseCaseImpl } from "./domain/authz-decisions/use-cases/decide-authz-use-case.js";
+import { VerifyRequestUseCaseImpl } from "./domain/authz-decisions/use-cases/verify-request-use-case.js";
 import { ListDevicesUseCaseImpl } from "./domain/devices/use-cases/list-devices-use-case.js";
 import { RevokeDeviceUseCaseImpl } from "./domain/devices/use-cases/revoke-device-use-case.js";
+import { RolesForPrincipalUseCaseImpl } from "./domain/grants/use-cases/roles-for-principal-use-case.js";
 import { ResolveSessionCallerUseCaseImpl } from "./domain/sessions/use-cases/resolve-session-caller-use-case.js";
 import { StartSignInUseCaseImpl } from "./domain/sign-in/use-cases/start-sign-in-use-case.js";
+import { BuildClaimsUseCaseImpl } from "./domain/tokens/use-cases/build-claims-use-case.js";
 import { BanUserUseCaseImpl } from "./domain/users/use-cases/ban-user-use-case.js";
 import { BootstrapAdminsUseCaseImpl } from "./domain/users/use-cases/bootstrap-admins-use-case.js";
 import type { BootstrapAdminsUseCase } from "./domain/users/use-cases/bootstrap-admins-use-case.js";
@@ -67,6 +76,14 @@ export function createDependencies(config: AppConfig): Dependencies {
   const sessionsRepo = new BetterAuthSessionsRepo(betterAuth);
   const devicesRepo = new BetterAuthDevicesRepo(betterAuth);
   const authEndpointsRepo = new BetterAuthEndpointsRepo(betterAuth);
+  const grantsRepo = new PostgresGrantsRepo(db);
+  const registryStoreRepo = new ProviderRegistryStoreRepo(betterAuth, db);
+  const bearerVerifyRepo = new LocalBearerVerifyRepo({
+    source: betterAuth,
+    issuer: config.baseUrl,
+    authzDir,
+  });
+  const tokenMinterRepo = new BetterAuthTokenMinterRepo(betterAuth);
   const { authRepo } = createAuthData({
     keys: (header, token) => betterAuth.getVerificationKey(header, token),
     issuer: config.baseUrl,
@@ -95,6 +112,29 @@ export function createDependencies(config: AppConfig): Dependencies {
   const forwardAuthEndpoint = new ForwardAuthEndpointUseCaseImpl(
     authEndpointsRepo,
   );
+  const rolesForPrincipal = new RolesForPrincipalUseCaseImpl(
+    grantsRepo,
+    registryStoreRepo,
+  );
+  const decideAuthz = new DecideAuthzUseCaseImpl(
+    registryStoreRepo,
+    bearerVerifyRepo,
+    sessionsRepo,
+    rolesForPrincipal,
+  );
+  const buildClaims = new BuildClaimsUseCaseImpl(rolesForPrincipal, usersRepo);
+  const verifyRequest = new VerifyRequestUseCaseImpl(
+    decideAuthz,
+    buildClaims,
+    tokenMinterRepo,
+    {
+      loginUrl: new URL("/login", config.baseUrl).href,
+      redirectRule: {
+        parentDomain: config.cookieDomain,
+        fallback: config.baseUrl,
+      },
+    },
+  );
 
   // App
   const server: HttpServer = new HonoHttpServer({
@@ -105,6 +145,7 @@ export function createDependencies(config: AppConfig): Dependencies {
       new SignInRoute(startSignIn),
       new LoginRoute(startSignIn),
       new AuthEndpointsRoute(forwardAuthEndpoint),
+      new VerifyRoute(verifyRequest),
     ],
     routes: [
       new AdminUsersRoute(listUsers, banUser),

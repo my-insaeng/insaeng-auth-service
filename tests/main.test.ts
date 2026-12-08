@@ -1,7 +1,12 @@
-import { UnsecuredJWT } from "jose";
+import { createRemoteJWKSet, jwtVerify, UnsecuredJWT } from "jose";
 import pg from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { PostgresGrantsRepo } from "../src/data/grants/grants-repo.js";
+import { ProviderRegistryStoreRepo } from "../src/data/registry/registry-store-repo.js";
+import { PostgresBetterAuthSource } from "../src/data/sources/better-auth/better-auth-source.js";
+import { PostgresDbSource } from "../src/data/sources/db/db-source.js";
 import { main } from "../src/main.js";
+import { BetterAuthFlow } from "./support/better-auth-flow.js";
 import { freshDatabase } from "./support/fresh-database.js";
 
 const databaseUrl = await freshDatabase();
@@ -101,6 +106,41 @@ async function signUpWithGoogle(origin: string, email: string) {
   );
 }
 
+const notesHost = "notes.apps.insaeng.test";
+const notesIdentity = `https://${notesHost}`;
+
+async function sessionCookieWithNotesRole(): Promise<string> {
+  const pool = new pg.Pool({ connectionString: databaseUrl });
+  try {
+    const db = new PostgresDbSource({ pool });
+    const source = new PostgresBetterAuthSource({
+      pool,
+      baseUrl: env.BASE_URL,
+      secret: env.BETTER_AUTH_SECRET,
+      googleClientId: env.GOOGLE_CLIENT_ID,
+      googleClientSecret: env.GOOGLE_CLIENT_SECRET,
+      cookieDomain: env.COOKIE_DOMAIN,
+    });
+    await new ProviderRegistryStoreRepo(source, db).upsertApp({
+      identity: notesIdentity,
+      name: "notes",
+      displayName: "Notes",
+      roles: [{ name: "reader", description: "Reads notes" }],
+      enabled: true,
+    });
+    const flow = new BetterAuthFlow(source);
+    const userId = await flow.createUser();
+    await new PostgresGrantsRepo(db).add({
+      subject: { kind: "user", id: userId },
+      app: notesIdentity,
+      role: "reader",
+    });
+    return (await flow.sessionHeaders(userId)).get("cookie") ?? "";
+  } finally {
+    await pool.end();
+  }
+}
+
 describe("main", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -183,6 +223,60 @@ describe("main", () => {
     );
 
     expect(response.status).toBe(401);
+    await service.stop();
+  });
+
+  it("passes a session with a role on a registered app at /verify with a minted at+jwt", async () => {
+    const service = await main(env);
+    const baseUrl = `http://localhost:${String(service.port)}`;
+    const cookie = await sessionCookieWithNotesRole();
+
+    const response = await fetch(`${baseUrl}/verify`, {
+      headers: {
+        "X-Forwarded-Host": notesHost,
+        "X-Forwarded-Method": "GET",
+        Accept: "application/json",
+        Cookie: cookie,
+      },
+    });
+
+    expect(response.status).toBe(200);
+    const token = /^Bearer (.+)$/.exec(
+      response.headers.get("authorization") ?? "",
+    )?.[1];
+    const { payload, protectedHeader } = await jwtVerify(
+      token ?? "",
+      createRemoteJWKSet(new URL(`${baseUrl}/api/auth/jwks`)),
+      { issuer: env.BASE_URL, audience: notesIdentity, typ: "at+jwt" },
+    );
+    expect(protectedHeader.alg).toBe("EdDSA");
+    expect(payload.roles).toEqual(["reader"]);
+    await service.stop();
+  });
+
+  it("redirects an HTML request without credentials at /verify to /login", async () => {
+    const service = await main(env);
+    await sessionCookieWithNotesRole();
+
+    const response = await fetch(
+      `http://localhost:${String(service.port)}/verify`,
+      {
+        redirect: "manual",
+        headers: {
+          "X-Forwarded-Host": notesHost,
+          "X-Forwarded-Proto": "https",
+          "X-Forwarded-Uri": "/notes",
+          Accept: "text/html",
+        },
+      },
+    );
+
+    expect(response.status).toBe(302);
+    const location = new URL(response.headers.get("location") ?? "");
+    expect(location.origin + location.pathname).toBe(`${env.BASE_URL}/login`);
+    expect(location.searchParams.get("redirect")).toBe(
+      `${notesIdentity}/notes`,
+    );
     await service.stop();
   });
 
