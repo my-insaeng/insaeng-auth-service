@@ -12,8 +12,10 @@ import { LoginRoute } from "./app/http/login/login-route.js";
 import { SessionAuthenticationMiddleware } from "./app/http/session-authentication-middleware.js";
 import { SessionRoute } from "./app/http/sessions/session-route.js";
 import { SignInRoute } from "./app/http/sign-in/sign-in-route.js";
+import { TokensRoute } from "./app/http/tokens/tokens-route.js";
 import { BetterAuthSessionsRepo } from "./data/sessions/sessions-repo.js";
 import { BetterAuthSignInRepo } from "./data/sign-in/sign-in-repo.js";
+import { BetterAuthTokensRepo } from "./data/tokens/tokens-repo.js";
 import { BetterAuthUsersRepo } from "./data/users/users-repo.js";
 import { PostgresBetterAuthSource } from "./data/sources/better-auth/better-auth-source.js";
 import { PostgresDbSource } from "./data/sources/db/db-source.js";
@@ -22,6 +24,7 @@ import { ResolveSessionCallerUseCaseImpl } from "./domain/sessions/use-cases/res
 import { CompleteSignInUseCaseImpl } from "./domain/sign-in/use-cases/complete-sign-in-use-case.js";
 import { SignOutUseCaseImpl } from "./domain/sign-in/use-cases/sign-out-use-case.js";
 import { StartSignInUseCaseImpl } from "./domain/sign-in/use-cases/start-sign-in-use-case.js";
+import { GetJwksUseCaseImpl } from "./domain/tokens/use-cases/get-jwks-use-case.js";
 import { BootstrapAdminsUseCaseImpl } from "./domain/users/use-cases/bootstrap-admins-use-case.js";
 import type { BootstrapAdminsUseCase } from "./domain/users/use-cases/bootstrap-admins-use-case.js";
 
@@ -55,6 +58,7 @@ export function createDependencies(config: AppConfig): Dependencies {
   const signInRepo = new BetterAuthSignInRepo(betterAuth);
   const usersRepo = new BetterAuthUsersRepo(betterAuth);
   const sessionsRepo = new BetterAuthSessionsRepo(betterAuth);
+  const tokensRepo = new BetterAuthTokensRepo(betterAuth);
   const { authRepo } = createAuthData({
     keys: (header, token) => betterAuth.getVerificationKey(header, token),
     issuer: config.baseUrl,
@@ -75,6 +79,7 @@ export function createDependencies(config: AppConfig): Dependencies {
   const signOut = new SignOutUseCaseImpl(signInRepo);
   const bootstrapAdmins = new BootstrapAdminsUseCaseImpl(usersRepo);
   const getCurrentSession = new GetCurrentSessionUseCaseImpl(sessionsRepo);
+  const getJwks = new GetJwksUseCaseImpl(tokensRepo);
 
   // App
   const server: HttpServer = new HonoHttpServer({
@@ -85,6 +90,7 @@ export function createDependencies(config: AppConfig): Dependencies {
       new SignInRoute(startSignIn, completeSignIn, signOut),
       new LoginRoute(startSignIn),
       new SessionRoute(getCurrentSession),
+      new TokensRoute(getJwks),
     ],
   });
 

@@ -118,6 +118,20 @@ describe("main", () => {
     await service.stop();
   });
 
+  it("serves the JWKS from the migrated database", async () => {
+    const service = await main(env);
+
+    const response = await fetch(
+      `http://localhost:${String(service.port)}/api/auth/jwks`,
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      keys: [expect.objectContaining({ kty: "OKP", crv: "Ed25519" })],
+    });
+    await service.stop();
+  });
+
   it("returns a declined Google sign-in to the app with its error and expires the state cookie", async () => {
     const service = await main(env);
     const origin = `http://localhost:${String(service.port)}`;
