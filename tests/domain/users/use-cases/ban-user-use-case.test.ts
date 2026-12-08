@@ -1,0 +1,75 @@
+import { Forbidden, type Principal } from "@insaeng/auth/domain";
+import { beforeAll, describe, expect, it } from "vitest";
+import { BanUserUseCaseImpl } from "../../../../src/domain/users/use-cases/ban-user-use-case.js";
+import {
+  CannotBanSelf,
+  NotFound,
+} from "../../../../src/domain/users/user-entity.js";
+import {
+  createTestAssertCan,
+  type TestAssertCan,
+} from "../../../support/authz.js";
+import { aUser, FakeUsersRepo } from "../../../support/users/fake-repo.js";
+
+const ada: Principal = { kind: "user", id: "ada", roles: ["admin"] };
+const bob: Principal = { kind: "user", id: "bob", roles: [] };
+
+let assertCan: TestAssertCan;
+
+beforeAll(async () => {
+  assertCan = await createTestAssertCan();
+});
+
+function buildBanUser() {
+  const repo = new FakeUsersRepo(
+    aUser({ id: "ada", email: "ada@example.com", role: "admin" }),
+    aUser({ id: "alice" }),
+    aUser({ id: "carol", email: "carol@example.com", banned: true }),
+  );
+  const banUser = new BanUserUseCaseImpl(repo, assertCan);
+  return { repo, banUser };
+}
+
+describe("BanUserUseCaseImpl", () => {
+  it("bans a user for an admin", async () => {
+    const { repo, banUser } = buildBanUser();
+
+    await banUser.execute({ id: "alice", banned: true, caller: ada });
+
+    expect(repo.users.get("alice")?.banned).toBe(true);
+  });
+
+  it("unbans a banned user for an admin", async () => {
+    const { repo, banUser } = buildBanUser();
+
+    await banUser.execute({ id: "carol", banned: false, caller: ada });
+
+    expect(repo.users.get("carol")?.banned).toBe(false);
+  });
+
+  it("forbids a non-admin and keeps the user unbanned", async () => {
+    const { repo, banUser } = buildBanUser();
+
+    await expect(
+      banUser.execute({ id: "alice", banned: true, caller: bob }),
+    ).rejects.toBeInstanceOf(Forbidden);
+    expect(repo.users.get("alice")?.banned).toBe(false);
+  });
+
+  it("refuses an admin banning themselves", async () => {
+    const { repo, banUser } = buildBanUser();
+
+    await expect(
+      banUser.execute({ id: "ada", banned: true, caller: ada }),
+    ).rejects.toBeInstanceOf(CannotBanSelf);
+    expect(repo.users.get("ada")?.banned).toBe(false);
+  });
+
+  it("throws NotFound for an unknown user", async () => {
+    const { banUser } = buildBanUser();
+
+    await expect(
+      banUser.execute({ id: "missing", banned: true, caller: ada }),
+    ).rejects.toBeInstanceOf(NotFound);
+  });
+});
