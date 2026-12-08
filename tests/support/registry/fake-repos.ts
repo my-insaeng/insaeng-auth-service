@@ -60,6 +60,18 @@ export function aClient(overrides: Partial<Client> = {}): Client {
   };
 }
 
+export function aServiceClient(overrides: Partial<Client> = {}): Client {
+  return aClient({
+    id: "notes-service",
+    type: "service",
+    grantTypes: [],
+    apps: [],
+    jwks: [{ kty: "OKP", kid: "key-1", crv: "Ed25519", x: "abc" }],
+    grants: [{ app: "https://notes.apps.jaewonyang.com", roles: ["reader"] }],
+    ...overrides,
+  });
+}
+
 export class FakeDeclaredRegistryRepo implements DeclaredRegistryRepo {
   readonly appStatuses = new Map<string, SyncStatus>();
   readonly clientStatuses = new Map<string, SyncStatus>();
