@@ -33,6 +33,34 @@ async function terminateOtherConnections(url: string): Promise<void> {
   }
 }
 
+async function insertUser(email: string): Promise<void> {
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    await client.query(
+      `INSERT INTO "user" (id, name, email, "emailVerified", role)
+       VALUES ($1, $1, $1, true, 'user')`,
+      [email],
+    );
+  } finally {
+    await client.end();
+  }
+}
+
+async function roleOf(email: string): Promise<string | null> {
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    const { rows } = await client.query<{ role: string | null }>(
+      `SELECT role FROM "user" WHERE email = $1`,
+      [email],
+    );
+    return rows[0]?.role ?? null;
+  } finally {
+    await client.end();
+  }
+}
+
 describe("main", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -92,6 +120,21 @@ describe("main", () => {
       expect((await fetch(readyz)).status).toBe(200);
     });
     await service.stop();
+  });
+
+  it("promotes listed, verified users to admin on start and leaves others alone", async () => {
+    await (await main(env)).stop();
+    await insertUser("listed@example.test");
+    await insertUser("unlisted@example.test");
+
+    const service = await main({
+      ...env,
+      BOOTSTRAP_ADMIN_EMAILS: " Listed@Example.test ,",
+    });
+    await service.stop();
+
+    await expect(roleOf("listed@example.test")).resolves.toBe("admin");
+    await expect(roleOf("unlisted@example.test")).resolves.toBe("user");
   });
 
   it("rejects when the config is invalid", async () => {

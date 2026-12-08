@@ -66,6 +66,7 @@ describe("EnvAppConfig", () => {
       logLevel: "debug",
       nodeEnv: "production",
       ...authFields,
+      bootstrapAdminEmails: [],
     });
   });
 
@@ -76,6 +77,7 @@ describe("EnvAppConfig", () => {
       logLevel: "info",
       nodeEnv: "development",
       ...authFields,
+      bootstrapAdminEmails: [],
     });
   });
 
@@ -86,6 +88,25 @@ describe("EnvAppConfig", () => {
     });
 
     expect(config.port).toBe(4000);
+  });
+
+  it("splits BOOTSTRAP_ADMIN_EMAILS on commas, trimming and dropping empty entries", () => {
+    const config = new EnvAppConfig({
+      ...requiredEnv,
+      BOOTSTRAP_ADMIN_EMAILS: " alice@example.com, ,Bob@Example.com ,",
+    });
+
+    expect(config.bootstrapAdminEmails).toEqual([
+      "alice@example.com",
+      "Bob@Example.com",
+    ]);
+  });
+
+  it("reads an empty BOOTSTRAP_ADMIN_EMAILS as no emails", () => {
+    expect(
+      new EnvAppConfig({ ...requiredEnv, BOOTSTRAP_ADMIN_EMAILS: "" })
+        .bootstrapAdminEmails,
+    ).toEqual([]);
   });
 
   it.each(["abc", "3000.5", "-1", "65536"])("rejects PORT %s", (port) => {

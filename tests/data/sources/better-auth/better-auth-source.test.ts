@@ -450,6 +450,30 @@ describe("PostgresBetterAuthSource", () => {
     await expect(second.json()).resolves.toMatchObject({ error: "slow_down" });
   });
 
+  it("passes a newly created user's email to onUserCreated", async () => {
+    const created: string[] = [];
+    const hooked = new PostgresBetterAuthSource({
+      ...options,
+      pool: migratedPool,
+      onUserCreated: ({ email }) => {
+        created.push(email);
+        return Promise.resolve();
+      },
+    });
+    const { internalAdapter } = await hooked.auth.$context;
+
+    await internalAdapter.createUser(
+      {
+        email: "new-person@example.test",
+        name: "New Person",
+        emailVerified: true,
+      },
+      { method: "admin" },
+    );
+
+    expect(created).toEqual(["new-person@example.test"]);
+  });
+
   it("refuses requests while its tables are missing", async () => {
     const unmigrated = new PostgresBetterAuthSource({
       ...options,
