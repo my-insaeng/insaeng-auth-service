@@ -210,7 +210,9 @@ export interface BetterAuthSource {
   handler(request: Request): Promise<Response>;
   authServerMetadata(request: Request): Promise<Response>;
   openIdConfiguration(request: Request): Promise<Response>;
-  signInSocial(signIn: BetterAuthSocialSignIn): Promise<BetterAuthRedirect>;
+  signInSocial(
+    signIn: BetterAuthSocialSignIn,
+  ): Promise<BetterAuthRedirect | null>;
   getSession(headers: Headers): Promise<BetterAuthSession | null>;
   getSessionWithCookies(
     headers: Headers,
@@ -262,6 +264,14 @@ export interface BetterAuthSource {
   ): Promise<void>;
 }
 
+function isInvalidSignedQuery(error: unknown): boolean {
+  return (
+    error instanceof APIError &&
+    error.status === "BAD_REQUEST" &&
+    error.body?.error === "invalid_signature"
+  );
+}
+
 type SystemSession = Awaited<
   ReturnType<BetterAuth["api"]["insaengSystemSession"]>
 >;
@@ -293,15 +303,24 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
 
   async signInSocial(
     signIn: BetterAuthSocialSignIn,
-  ): Promise<BetterAuthRedirect> {
-    const { headers, response } = await this.auth.api.signInSocial({
-      body: signIn,
-      returnHeaders: true,
-    });
-    if (response.url === undefined) {
-      throw new Error(`better-auth gave no sign-in URL for ${signIn.provider}`);
+  ): Promise<BetterAuthRedirect | null> {
+    try {
+      const { headers, response } = await this.auth.api.signInSocial({
+        body: signIn,
+        returnHeaders: true,
+      });
+      if (response.url === undefined) {
+        throw new Error(
+          `better-auth gave no sign-in URL for ${signIn.provider}`,
+        );
+      }
+      return { url: response.url, setCookies: headers.getSetCookie() };
+    } catch (error) {
+      if (isInvalidSignedQuery(error)) {
+        return null;
+      }
+      throw error;
     }
-    return { url: response.url, setCookies: headers.getSetCookie() };
   }
 
   getSession(headers: Headers): Promise<BetterAuthSession | null> {
