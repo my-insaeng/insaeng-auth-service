@@ -1,5 +1,5 @@
 import type { Principal } from "@insaeng/auth/domain";
-import type { RolesForPrincipalUseCase } from "../../grants/use-cases/roles-for-principal-use-case.js";
+import type { PrincipalRolesRepo } from "../../grants/principal-roles-repo.js";
 import { appIdentity } from "../../registry/registry-entity.js";
 import type { RegistryStoreRepo } from "../../registry/registry-store-repo.js";
 import { sessionStanding } from "../../sessions/session-entity.js";
@@ -28,7 +28,7 @@ export class DecideAuthzUseCaseImpl implements DecideAuthzUseCase {
     private readonly registry: RegistryStoreRepo,
     private readonly bearers: BearerVerifyRepo,
     private readonly sessions: SessionsRepo,
-    private readonly rolesForPrincipal: RolesForPrincipalUseCase,
+    private readonly principalRoles: PrincipalRolesRepo,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -90,17 +90,17 @@ export class DecideAuthzUseCaseImpl implements DecideAuthzUseCase {
       return deny(standing === "banned" ? "banned" : "no_live_session");
     }
     const { user } = current;
-    const { roles } = await this.rolesForPrincipal.execute({
+    const granted = await this.principalRoles.rolesFor({
       subject: { kind: "user", id: user.id },
       app,
     });
-    if (roles.length === 0) {
+    if (granted === undefined || granted.roles.length === 0) {
       return deny("no_role");
     }
     return allow(app, "session", {
       kind: "user",
       id: user.id,
-      roles,
+      roles: [...granted.roles],
       email: user.email,
       name: user.name,
     });

@@ -26,6 +26,7 @@ import { BetterAuthEndpointsRepo } from "./data/auth-endpoints/auth-endpoints-re
 import { LocalBearerVerifyRepo } from "./data/authz-decisions/bearer-verify-repo.js";
 import { BetterAuthDevicesRepo } from "./data/devices/devices-repo.js";
 import { PostgresGrantsRepo } from "./data/grants/grants-repo.js";
+import { PostgresPrincipalRolesRepo } from "./data/grants/principal-roles-repo.js";
 import { KubernetesDeclaredRegistryRepo } from "./data/registry/declared-registry-repo.js";
 import { InMemoryRegistryStatusRepo } from "./data/registry/registry-status-repo.js";
 import { ProviderRegistryStoreRepo } from "./data/registry/registry-store-repo.js";
@@ -46,7 +47,6 @@ import { ListInertGrantsUseCaseImpl } from "./domain/grants/use-cases/list-inert
 import { GrantRoleUseCaseImpl } from "./domain/grants/use-cases/grant-role-use-case.js";
 import { ListGrantsUseCaseImpl } from "./domain/grants/use-cases/list-grants-use-case.js";
 import { RevokeRoleUseCaseImpl } from "./domain/grants/use-cases/revoke-role-use-case.js";
-import { RolesForPrincipalUseCaseImpl } from "./domain/grants/use-cases/roles-for-principal-use-case.js";
 import { ReadRegistryStatusUseCaseImpl } from "./domain/registry/use-cases/read-registry-status-use-case.js";
 import { RunRegistrySyncUseCaseImpl } from "./domain/registry/use-cases/run-registry-sync-use-case.js";
 import { SyncRegistryUseCaseImpl } from "./domain/registry/use-cases/sync-registry-use-case.js";
@@ -94,6 +94,7 @@ export function createDependencies(config: AppConfig): Dependencies {
   const devicesRepo = new BetterAuthDevicesRepo(betterAuth);
   const authEndpointsRepo = new BetterAuthEndpointsRepo(betterAuth);
   const grantsRepo = new PostgresGrantsRepo(db);
+  const principalRolesRepo = new PostgresPrincipalRolesRepo(db);
   const registryStoreRepo = new ProviderRegistryStoreRepo(betterAuth, db);
   const registryStatusRepo = new InMemoryRegistryStatusRepo();
   const declaredRegistryRepo = new KubernetesDeclaredRegistryRepo(
@@ -143,17 +144,13 @@ export function createDependencies(config: AppConfig): Dependencies {
     assertCan,
   );
   const revokeRole = new RevokeRoleUseCaseImpl(grantsRepo, assertCan);
-  const rolesForPrincipal = new RolesForPrincipalUseCaseImpl(
-    grantsRepo,
-    registryStoreRepo,
-  );
   const decideAuthz = new DecideAuthzUseCaseImpl(
     registryStoreRepo,
     bearerVerifyRepo,
     sessionsRepo,
-    rolesForPrincipal,
+    principalRolesRepo,
   );
-  const buildClaims = new BuildClaimsUseCaseImpl(rolesForPrincipal, usersRepo);
+  const buildClaims = new BuildClaimsUseCaseImpl(principalRolesRepo);
   const listInertGrants = new ListInertGrantsUseCaseImpl(
     grantsRepo,
     registryStoreRepo,

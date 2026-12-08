@@ -1,50 +1,25 @@
 import { describe, expect, it } from "vitest";
-import type { User } from "../../../../src/domain/users/user-entity.js";
-import { RolesForPrincipalUseCaseImpl } from "../../../../src/domain/grants/use-cases/roles-for-principal-use-case.js";
 import {
   BuildClaimsUseCaseImpl,
   type BuildClaimsInput,
 } from "../../../../src/domain/tokens/use-cases/build-claims-use-case.js";
 import type { AccessTokenClaims } from "../../../../src/domain/tokens/token-entity.js";
 import {
-  aUserGrant,
-  FakeGrantsRepo,
-} from "../../../support/grants/fake-repo.js";
+  FakePrincipalRolesRepo,
+  type PrincipalRolesUser,
+} from "../../../support/grants/fake-principal-roles-repo.js";
 import {
-  aClient,
-  anApp,
-  FakeRegistryStoreRepo,
-} from "../../../support/registry/fake-repos.js";
-import { aUser, FakeUsersRepo } from "../../../support/users/fake-repo.js";
-
-const notes = anApp({
-  roles: [
-    { name: "reader", description: "Reads notes" },
-    { name: "writer", description: "Writes notes" },
-  ],
-});
-const alice = aUser({ id: "alice", email: "alice@example.com", name: "Alice" });
-const backup = aClient({
-  id: "backup",
-  type: "service",
-  grants: [{ app: notes.identity, roles: ["reader"] }],
-});
+  alice,
+  notes,
+  world,
+} from "../../../support/grants/principal-roles-repo-contract.js";
 
 function buildClaims(
   input: BuildClaimsInput,
-  ...users: User[]
+  ...users: PrincipalRolesUser[]
 ): Promise<AccessTokenClaims | undefined> {
-  const grants = new FakeGrantsRepo(
-    aUserGrant({ role: "reader" }),
-    aUserGrant({ role: "writer" }),
-  );
-  const registry = new FakeRegistryStoreRepo({
-    apps: [notes],
-    clients: [backup],
-  });
   return new BuildClaimsUseCaseImpl(
-    new RolesForPrincipalUseCaseImpl(grants, registry),
-    new FakeUsersRepo(...users),
+    new FakePrincipalRolesRepo({ ...world, users }),
   ).execute(input);
 }
 
@@ -87,7 +62,7 @@ describe("BuildClaimsUseCaseImpl", () => {
     ).resolves.toEqual({
       sub: "backup",
       aud: notes.identity,
-      roles: ["reader"],
+      roles: ["reader", "writer"],
       client_id: "backup",
     });
   });
