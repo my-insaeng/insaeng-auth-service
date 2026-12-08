@@ -46,3 +46,13 @@ export const ListGrantsQuerySchema = z
       path: ["subjectId"],
     },
   );
+
+export const RevokeGrantQuerySchema = z.object({
+  subjectKind: subjectKindQuery,
+  subjectId: subjectIdQuery,
+  app: appQuery,
+  role: z
+    .string()
+    .min(1)
+    .openapi({ param: { name: "role", in: "query" }, example: "viewer" }),
+});

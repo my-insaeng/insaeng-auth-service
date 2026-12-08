@@ -4,11 +4,24 @@ import { describe, expect, it } from "vitest";
 import { AdminGrantsRoute } from "../../../../src/app/http/admin/admin-grants-route.js";
 import { HonoHttpServer } from "../../../../src/app/http/http-server.js";
 import { SessionAuthenticationMiddleware } from "../../../../src/app/http/session-authentication-middleware.js";
-import type { Grant } from "../../../../src/domain/grants/grant-entity.js";
+import {
+  ClientGrantsAreDeclared,
+  UnknownApp,
+  UnknownRole,
+  type Grant,
+} from "../../../../src/domain/grants/grant-entity.js";
+import type {
+  GrantRoleInput,
+  GrantRoleUseCase,
+} from "../../../../src/domain/grants/use-cases/grant-role-use-case.js";
 import type {
   ListGrantsInput,
   ListGrantsUseCase,
 } from "../../../../src/domain/grants/use-cases/list-grants-use-case.js";
+import type {
+  RevokeRoleInput,
+  RevokeRoleUseCase,
+} from "../../../../src/domain/grants/use-cases/revoke-role-use-case.js";
 import type { ResolveSessionCallerUseCase } from "../../../../src/domain/sessions/use-cases/resolve-session-caller-use-case.js";
 
 const adminCookie = "__Secure-better-auth.session_token=admin";
@@ -39,22 +52,52 @@ class StubListGrants implements ListGrantsUseCase {
   }
 }
 
-function buildApp(grants: Grant[] | Error = []) {
+class StubChangeGrant implements GrantRoleUseCase, RevokeRoleUseCase {
+  readonly inputs: (GrantRoleInput | RevokeRoleInput)[] = [];
+
+  constructor(private readonly failure?: Error) {}
+
+  execute(input: GrantRoleInput | RevokeRoleInput): Promise<void> {
+    this.inputs.push(input);
+    return this.failure === undefined
+      ? Promise.resolve()
+      : Promise.reject(this.failure);
+  }
+}
+
+function buildApp({
+  grants = [] as Grant[] | Error,
+  grantFailure = undefined as Error | undefined,
+  revokeFailure = undefined as Error | undefined,
+} = {}) {
   const listGrants = new StubListGrants(grants);
+  const grantRole = new StubChangeGrant(grantFailure);
+  const revokeRole = new StubChangeGrant(revokeFailure);
   const server = new HonoHttpServer({
     logger: pino({ level: "silent" }),
     authentication: new SessionAuthenticationMiddleware(new CookieCallers()),
     publicRoutes: [],
-    routes: [new AdminGrantsRoute(listGrants)],
+    routes: [new AdminGrantsRoute(listGrants, grantRole, revokeRole)],
   });
-  return { app: server.app, listGrants };
+  return { app: server.app, listGrants, grantRole, revokeRole };
+}
+
+function post(body: unknown): RequestInit {
+  return {
+    method: "POST",
+    headers: { cookie: adminCookie, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  };
 }
 
 const asAdmin: RequestInit = { headers: { cookie: adminCookie } };
+const revokeAsAdmin: RequestInit = { ...asAdmin, method: "DELETE" };
+const revokeAliceViewer =
+  "/api/admin/grants?subjectKind=user&subjectId=alice&app=home&role=viewer";
 
 describe("AdminGrantsRoute", () => {
   it("lists every grant for the session's caller", async () => {
-    const { app, listGrants } = buildApp([aliceViewer]);
+    const { app, listGrants } = buildApp({ grants: [aliceViewer] });
 
     const response = await app.request("/api/admin/grants", asAdmin);
 
@@ -100,11 +143,101 @@ describe("AdminGrantsRoute", () => {
   });
 
   it("answers Forbidden from listing with a 403 problem", async () => {
-    const { app } = buildApp(new Forbidden("grants:read"));
+    const { app } = buildApp({ grants: new Forbidden("grants:read") });
 
     const response = await app.request("/api/admin/grants", asAdmin);
 
     expect(response.status).toBe(403);
     expect(response.headers.get("content-type")).toBe(problemContentType);
+  });
+
+  it("grants a role for the session's caller", async () => {
+    const { app, grantRole } = buildApp();
+
+    const response = await app.request("/api/admin/grants", post(aliceViewer));
+
+    expect(response.status).toBe(204);
+    expect(await response.text()).toBe("");
+    expect(grantRole.inputs).toEqual([{ ...aliceViewer, caller: admin }]);
+  });
+
+  it.each([
+    [new UnknownApp("home"), 422, "App home is not registered or is disabled"],
+    [
+      new UnknownRole("home", "viewer"),
+      422,
+      "App home does not define role viewer",
+    ],
+    [
+      new ClientGrantsAreDeclared("backup"),
+      409,
+      "Client backup grants are declared on its Client resource",
+    ],
+    [new Forbidden("grants:write"), 403, "The caller may not grants:write"],
+  ])(
+    "answers %s from granting with a problem",
+    async (error, status, detail) => {
+      const { app } = buildApp({ grantFailure: error });
+
+      const response = await app.request(
+        "/api/admin/grants",
+        post(aliceViewer),
+      );
+
+      expect(response.status).toBe(status);
+      expect(response.headers.get("content-type")).toBe(problemContentType);
+      expect(await response.json()).toMatchObject({
+        status,
+        detail,
+        instance: "/api/admin/grants",
+      });
+    },
+  );
+
+  it("answers a grant without a role with a 400 problem", async () => {
+    const { app, grantRole } = buildApp();
+
+    const response = await app.request(
+      "/api/admin/grants",
+      post({ subject: aliceViewer.subject, app: "home" }),
+    );
+
+    expect(response.status).toBe(400);
+    expect(response.headers.get("content-type")).toBe(problemContentType);
+    expect(grantRole.inputs).toEqual([]);
+  });
+
+  it("revokes a role for the session's caller", async () => {
+    const { app, revokeRole } = buildApp();
+
+    const response = await app.request(revokeAliceViewer, revokeAsAdmin);
+
+    expect(response.status).toBe(204);
+    expect(await response.text()).toBe("");
+    expect(revokeRole.inputs).toEqual([{ ...aliceViewer, caller: admin }]);
+  });
+
+  it.each([
+    [new ClientGrantsAreDeclared("alice"), 409],
+    [new Forbidden("grants:write"), 403],
+  ])("answers %s from revoking with a problem", async (error, status) => {
+    const { app } = buildApp({ revokeFailure: error });
+
+    const response = await app.request(revokeAliceViewer, revokeAsAdmin);
+
+    expect(response.status).toBe(status);
+    expect(response.headers.get("content-type")).toBe(problemContentType);
+  });
+
+  it("answers a revoke without a role with a 400 problem", async () => {
+    const { app, revokeRole } = buildApp();
+
+    const response = await app.request(
+      "/api/admin/grants?subjectKind=user&subjectId=alice&app=home",
+      revokeAsAdmin,
+    );
+
+    expect(response.status).toBe(400);
+    expect(revokeRole.inputs).toEqual([]);
   });
 });
