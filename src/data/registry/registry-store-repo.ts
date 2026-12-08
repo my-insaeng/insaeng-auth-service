@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  ClientChangeRefused,
   refusedClientChange,
   type App,
   type AppRole,
@@ -198,6 +199,7 @@ export class ProviderRegistryStoreRepo implements RegistryStoreRepo {
   }
 
   async upsertClient(client: Client): Promise<void> {
+    this.refuseJwksTheProviderRejects(client);
     const [existing] = await this.betterAuth.findOAuthClients([client.id]);
     if (existing === undefined) {
       await this.createClient(client);
@@ -223,6 +225,22 @@ export class ProviderRegistryStoreRepo implements RegistryStoreRepo {
     const [existing] = await this.betterAuth.findOAuthClients([id]);
     if (existing !== undefined) {
       await this.betterAuth.updateOAuthClient(id, { disabled: true });
+    }
+  }
+
+  private refuseJwksTheProviderRejects(client: Client): void {
+    if (client.type !== "service") {
+      return;
+    }
+    const refusal = this.betterAuth.clientJwksRefusal({
+      keys: [...client.jwks],
+    });
+    if (refusal !== null) {
+      throw new ClientChangeRefused(
+        client.id,
+        "InvalidJwks",
+        `Client ${client.id} declares keys the provider refuses: ${refusal}`,
+      );
     }
   }
 

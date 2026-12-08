@@ -313,6 +313,59 @@ describe("ProviderRegistryStoreRepo clients", () => {
       "https://notes.apps.jaewonyang.com",
     ]);
   });
+
+  const symmetricKey = { kty: "oct", kid: "sym", k: "c2VjcmV0" };
+  const privateKey = {
+    kty: "OKP",
+    kid: "key-2",
+    crv: "Ed25519",
+    x: "def",
+    d: "c2VjcmV0",
+  };
+
+  it.each([
+    ["a symmetric key", symmetricKey],
+    ["a private key", privateKey],
+  ])(
+    "refuses to create a service client with %s and stores nothing",
+    async (_, key) => {
+      await expect(
+        repo.upsertClient(aServiceClient({ jwks: [key] })),
+      ).rejects.toMatchObject({
+        name: "ClientChangeRefused",
+        clientId: "notes-service",
+        reason: "InvalidJwks",
+        message:
+          "Client notes-service declares keys the provider refuses: jwks must contain only public asymmetric keys",
+      });
+
+      await expect(repo.listClients()).resolves.toEqual([]);
+    },
+  );
+
+  it("refuses keys the provider rejects and leaves the stored client as it was", async () => {
+    await repo.upsertClient(aServiceClient());
+    const before = await source.findOAuthClients(["notes-service"]);
+
+    await expect(
+      repo.upsertClient(
+        aServiceClient({
+          jwks: [symmetricKey],
+          grants: [{ app: photos.identity, roles: ["viewer"] }],
+        }),
+      ),
+    ).rejects.toMatchObject({
+      name: "ClientChangeRefused",
+      reason: "InvalidJwks",
+    });
+
+    await expect(source.findOAuthClients(["notes-service"])).resolves.toEqual(
+      before,
+    );
+    await expect(source.listClientResources("notes-service")).resolves.toEqual([
+      notes.identity,
+    ]);
+  });
 });
 
 describe("ProviderRegistryStoreRepo links", () => {
