@@ -465,19 +465,7 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
   }
 
   async revokeRefreshToken(id: string): Promise<void> {
-    const { adapter } = await this.auth.$context;
-    await adapter.updateMany({
-      model: "oauthRefreshToken",
-      where: [
-        { field: "id", value: id },
-        { field: "revoked", value: null },
-      ],
-      update: { revoked: new Date() },
-    });
-    await adapter.deleteMany({
-      model: "oauthAccessToken",
-      where: [{ field: "refreshId", value: id }],
-    });
+    await this.auth.api.insaengEndRefreshChain({ body: { id } });
   }
 
   async findOAuthClients(
