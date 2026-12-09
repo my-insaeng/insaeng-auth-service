@@ -80,7 +80,8 @@ export function appIdentity(host: string): string {
   return `https://${normalisedHost}`;
 }
 
-export type ClientChangeRefusal = "ClientTypeChange" | "RedirectUrisRequired";
+export type ClientChangeRefusal =
+  "ClientTypeChange" | "RedirectUrisRequired" | "InvalidJwks";
 
 export class ClientChangeRefused extends Error {
   override readonly name = "ClientChangeRefused";

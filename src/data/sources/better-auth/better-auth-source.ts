@@ -7,6 +7,7 @@ import {
   oauthProviderAuthServerMetadata,
   oauthProviderOpenIdConfigMetadata,
 } from "@better-auth/oauth-provider";
+import { validatePublicClientJwks } from "@better-auth/oauth-provider/internal";
 import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import { admin, jwt, type UserWithRole } from "better-auth/plugins";
@@ -267,6 +268,7 @@ export interface BetterAuthSource {
   revokeRefreshToken(id: string): Promise<void>;
   findOAuthClients(clientIds: string[]): Promise<BetterAuthOAuthClient[]>;
   replaceClientJwks(clientId: string, jwks: ClientJwks): Promise<void>;
+  clientJwksRefusal(jwks: ClientJwks): string | null;
   signAccessToken(
     claims: SignedAccessTokenClaims,
     lifetimeSeconds: number,
@@ -495,6 +497,11 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
 
   async replaceClientJwks(clientId: string, jwks: ClientJwks): Promise<void> {
     await this.auth.api.insaengReplaceClientJwks({ body: { clientId, jwks } });
+  }
+
+  clientJwksRefusal(jwks: ClientJwks): string | null {
+    const checked = validatePublicClientJwks(jwks);
+    return checked.valid ? null : checked.error;
   }
 
   async signAccessToken(
