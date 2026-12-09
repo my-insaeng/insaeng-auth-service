@@ -4,6 +4,7 @@ import {
   ClientGrantsAreDeclared,
   UnknownApp,
   UnknownRole,
+  UnknownUser,
 } from "../../../../src/domain/grants/grant-entity.js";
 import { GrantRoleUseCaseImpl } from "../../../../src/domain/grants/use-cases/grant-role-use-case.js";
 import {
@@ -18,6 +19,7 @@ import {
   anApp,
   FakeRegistryStoreRepo,
 } from "../../../support/registry/fake-repos.js";
+import { aUser, FakeUsersRepo } from "../../../support/users/fake-repo.js";
 
 const ada: Principal = { kind: "user", id: "ada", roles: ["admin"] };
 const bob: Principal = { kind: "user", id: "bob", roles: [] };
@@ -35,7 +37,13 @@ beforeAll(async () => {
 function buildGrantRole() {
   const grants = new FakeGrantsRepo();
   const registry = new FakeRegistryStoreRepo({ apps: [anApp(), disabled] });
-  const grantRole = new GrantRoleUseCaseImpl(grants, registry, assertCan);
+  const users = new FakeUsersRepo(aUser({ id: aUserGrant().subject.id }));
+  const grantRole = new GrantRoleUseCaseImpl(
+    grants,
+    registry,
+    users,
+    assertCan,
+  );
   return { grants, grantRole };
 }
 
@@ -76,6 +84,16 @@ describe("GrantRoleUseCaseImpl", () => {
     await expect(
       grantRole.execute({ ...aUserGrant({ role: "owner" }), caller: ada }),
     ).rejects.toBeInstanceOf(UnknownRole);
+  });
+
+  it("refuses a user that does not exist", async () => {
+    const { grants, grantRole } = buildGrantRole();
+    const subject = { kind: "user", id: "ghost-user" } as const;
+
+    await expect(
+      grantRole.execute({ ...aUserGrant({ subject }), caller: ada }),
+    ).rejects.toBeInstanceOf(UnknownUser);
+    expect(grants.grants).toEqual([]);
   });
 
   it("refuses a client subject", async () => {

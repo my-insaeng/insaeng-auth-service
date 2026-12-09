@@ -10,9 +10,11 @@ import {
   requireUserSubject,
   UnknownApp,
   UnknownRole,
+  UnknownUser,
   type Grant,
 } from "../grant-entity.js";
 import type { GrantsRepo } from "../grants-repo.js";
+import type { UsersRepo } from "../../users/users-repo.js";
 
 export interface GrantRoleInput extends Grant {
   caller: Principal;
@@ -26,6 +28,7 @@ export class GrantRoleUseCaseImpl implements GrantRoleUseCase {
   constructor(
     private readonly grants: GrantsRepo,
     private readonly registry: RegistryStoreRepo,
+    private readonly users: UsersRepo,
     private readonly assertCan: AssertCanUseCase<Action, GrantLedgerResource>,
   ) {}
 
@@ -45,6 +48,9 @@ export class GrantRoleUseCaseImpl implements GrantRoleUseCase {
     }
     if (!appDefinesRole(app, grant.role)) {
       throw new UnknownRole(grant.app, grant.role);
+    }
+    if ((await this.users.findById(grant.subject.id)) === undefined) {
+      throw new UnknownUser(grant.subject.id);
     }
     await this.grants.add(grant);
   }

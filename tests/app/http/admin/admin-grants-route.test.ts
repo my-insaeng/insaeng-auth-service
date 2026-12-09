@@ -8,6 +8,7 @@ import {
   ClientGrantsAreDeclared,
   UnknownApp,
   UnknownRole,
+  UnknownUser,
   type Grant,
 } from "../../../../src/domain/grants/grant-entity.js";
 import type {
@@ -168,6 +169,7 @@ describe("AdminGrantsRoute", () => {
       422,
       "App home does not define role viewer",
     ],
+    [new UnknownUser("ghost-user"), 422, "User ghost-user does not exist"],
     [
       new ClientGrantsAreDeclared("backup"),
       409,
