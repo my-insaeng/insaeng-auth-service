@@ -1,3 +1,7 @@
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { KubeConfig } from "@kubernetes/client-node";
 import { createRemoteJWKSet, jwtVerify, UnsecuredJWT } from "jose";
 import pg from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -108,6 +112,33 @@ async function signUpWithGoogle(origin: string, email: string) {
   );
 }
 
+async function kubeConfigWithoutCurrentContext(): Promise<string> {
+  const file = join(await mkdtemp(join(tmpdir(), "kubeconfig-")), "config");
+  await writeFile(
+    file,
+    JSON.stringify({
+      apiVersion: "v1",
+      kind: "Config",
+      clusters: [{ name: "gone", cluster: { server: "https://gone.test" } }],
+      users: [{ name: "gone", user: { token: "gone-token" } }],
+      contexts: [{ name: "gone", context: { cluster: "gone", user: "gone" } }],
+    }),
+  );
+  return file;
+}
+
+async function stubNoKubeConfig(): Promise<void> {
+  vi.stubEnv("KUBECONFIG", "");
+  vi.stubEnv("HOME", await mkdtemp(join(tmpdir(), "home-")));
+}
+
+async function expectReady(service: { port: number }): Promise<void> {
+  const response = await fetch(
+    `http://localhost:${String(service.port)}/readyz`,
+  );
+  expect(response.status).toBe(200);
+}
+
 const notesHost = "notes.apps.insaeng.test";
 const notesIdentity = `https://${notesHost}`;
 
@@ -147,6 +178,46 @@ async function sessionCookieWithNotesRole(): Promise<string> {
 describe("main", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it("starts with the registry sync off and a kubeconfig without a current context", async () => {
+    vi.stubEnv("KUBECONFIG", await kubeConfigWithoutCurrentContext());
+    vi.stubEnv("KUBERNETES_SERVICE_HOST", "");
+    const loadFromDefault = vi.spyOn(KubeConfig.prototype, "loadFromDefault");
+
+    const service = await main(env);
+
+    await expectReady(service);
+    await service.stop();
+    expect(loadFromDefault).not.toHaveBeenCalled();
+  });
+
+  it("starts with the registry sync off and no kubeconfig", async () => {
+    await stubNoKubeConfig();
+    vi.stubEnv("KUBERNETES_SERVICE_HOST", "");
+
+    const service = await main(env);
+
+    await expectReady(service);
+    await service.stop();
+  });
+
+  it("keeps serving when the registry sync is on and the kubeconfig has no current context", async () => {
+    vi.stubEnv("KUBECONFIG", await kubeConfigWithoutCurrentContext());
+    vi.stubEnv("KUBERNETES_SERVICE_HOST", "");
+    const loadFromDefault = vi.spyOn(KubeConfig.prototype, "loadFromDefault");
+
+    const service = await main({
+      ...env,
+      REGISTRY_SYNC_INTERVAL_SECONDS: "3600",
+    });
+
+    await vi.waitFor(() => {
+      expect(loadFromDefault).toHaveBeenCalled();
+    });
+    await expectReady(service);
+    await service.stop();
   });
 
   it("serves readiness from the database and ends the pool on stop", async () => {

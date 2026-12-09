@@ -58,13 +58,11 @@ function loadKubeConfig(): KubeConfig {
 }
 
 export class ClientNodeKubernetesSource implements KubernetesSource {
-  private readonly api: CustomObjectsApi;
+  private api: CustomObjectsApi | undefined;
 
-  constructor({
-    kubeConfig = loadKubeConfig(),
-  }: ClientNodeKubernetesSourceOptions = {}) {
-    this.api = kubeConfig.makeApiClient(CustomObjectsApi);
-  }
+  constructor(
+    private readonly options: ClientNodeKubernetesSourceOptions = {},
+  ) {}
 
   listApps(): Promise<KubernetesResource[]> {
     return this.list("apps");
@@ -89,11 +87,12 @@ export class ClientNodeKubernetesSource implements KubernetesSource {
   }
 
   private async list(plural: string): Promise<KubernetesResource[]> {
-    const response: unknown = await this.api.listCustomObjectForAllNamespaces({
-      group,
-      version,
-      resourcePlural: plural,
-    });
+    const response: unknown =
+      await this.customObjectsApi().listCustomObjectForAllNamespaces({
+        group,
+        version,
+        resourcePlural: plural,
+      });
     return resourceListSchema.parse(response).items;
   }
 
@@ -102,9 +101,16 @@ export class ClientNodeKubernetesSource implements KubernetesSource {
     { namespace, name }: KubernetesResourceRef,
     status: KubernetesStatus,
   ): Promise<void> {
-    await this.api.patchNamespacedCustomObjectStatus(
+    await this.customObjectsApi().patchNamespacedCustomObjectStatus(
       { group, version, namespace, plural, name, body: { status } },
       setHeaderOptions("Content-Type", PatchStrategy.MergePatch),
     );
+  }
+
+  private customObjectsApi(): CustomObjectsApi {
+    this.api ??= (this.options.kubeConfig ?? loadKubeConfig()).makeApiClient(
+      CustomObjectsApi,
+    );
+    return this.api;
   }
 }
