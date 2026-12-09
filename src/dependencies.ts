@@ -74,7 +74,10 @@ export interface Dependencies {
 export function createDependencies(config: AppConfig): Dependencies {
   // External
   const logger = pino({ level: config.logLevel });
-  const pool = new pg.Pool({ connectionString: config.databaseUrl });
+  const pool = new pg.Pool({
+    connectionString: config.databaseUrl,
+    ...PostgresDbSource.poolTimeouts,
+  });
   pool.on("error", (err) => {
     logger.warn({ err }, "idle database client failed");
   });

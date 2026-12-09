@@ -15,6 +15,11 @@ export interface PostgresDbSourceOptions {
 }
 
 export class PostgresDbSource implements DbSource {
+  static readonly poolTimeouts = {
+    connectionTimeoutMillis: 5000,
+    query_timeout: 5000,
+  };
+
   private readonly pool: pg.Pool;
 
   constructor({ pool }: PostgresDbSourceOptions) {
