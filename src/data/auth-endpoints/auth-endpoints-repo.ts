@@ -47,11 +47,38 @@ const answerUnknownTokenRevocation: ResponseMiddleware = async (response) =>
       })
     : response;
 
+const sessionBody = z.looseObject({
+  session: z.looseObject({ token: z.string() }),
+});
+
+const leaveOutSessionToken: ResponseMiddleware = async (response) => {
+  if (!response.ok) {
+    return response;
+  }
+  const parsed = sessionBody.safeParse(await response.clone().json());
+  if (!parsed.success) {
+    return response;
+  }
+  const session: Record<string, unknown> = { ...parsed.data.session };
+  delete session.token;
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  return new Response(JSON.stringify({ ...parsed.data, session }), {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+};
+
 const requestMiddleware: readonly EndpointMiddleware<RequestMiddleware>[] = [];
 const responseMiddleware: readonly EndpointMiddleware<ResponseMiddleware>[] = [
   {
     endpoint: { method: "POST", path: "/api/auth/oauth2/revoke" },
     middleware: answerUnknownTokenRevocation,
+  },
+  {
+    endpoint: { method: "GET", path: "/api/auth/get-session" },
+    middleware: leaveOutSessionToken,
   },
 ];
 
