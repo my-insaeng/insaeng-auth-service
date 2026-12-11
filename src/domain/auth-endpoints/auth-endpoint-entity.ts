@@ -57,6 +57,7 @@ const UNOFFERED_FEATURE_KEYS: ReadonlySet<string> = new Set([
   "dpop_signing_alg_values_supported",
 ]);
 const SUPPORTED_PROMPTS: readonly unknown[] = ["login", "none"];
+const CONSENT_REFUSED_PROMPTS: readonly unknown[] = ["consent"];
 const SUPPORTED_CLIENT_AUTH_METHODS = ["none", "private_key_jwt"];
 
 function isServedLocation(location: unknown): boolean {
@@ -89,6 +90,17 @@ function offeredValue(key: string, value: unknown): unknown {
     return SUPPORTED_CLIENT_AUTH_METHODS;
   }
   return value;
+}
+
+export function unsupportedPrompts(prompt: string): string[] {
+  return prompt
+    .split(" ")
+    .filter(
+      (value) =>
+        value !== "" &&
+        !SUPPORTED_PROMPTS.includes(value) &&
+        !CONSENT_REFUSED_PROMPTS.includes(value),
+    );
 }
 
 export function servedDiscoveryMetadata(
