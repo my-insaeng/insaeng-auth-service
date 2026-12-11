@@ -58,7 +58,6 @@ describe("GetDiscoveryMetadataUseCaseImpl", () => {
     expect(metadata).toEqual({
       issuer: baseUrl,
       token_endpoint: `${baseUrl}/api/auth/oauth2/token`,
-      device_authorization_endpoint: `${baseUrl}/api/auth/device/code`,
       scopes_supported: ["openid"],
     });
   });
