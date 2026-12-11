@@ -53,6 +53,17 @@ describe("BetterAuthEndpointsRepo discovery metadata", () => {
   );
 });
 
+describe("BetterAuthEndpointsRepo forwarding", () => {
+  it("forwards an endpoint without middleware unchanged", async () => {
+    const response = await repo.forward(
+      new Request(`${flowBaseUrl}/api/auth/ok`),
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ ok: true });
+  });
+});
+
 describe("BetterAuthEndpointsRepo revocation", () => {
   it.each([
     {},
