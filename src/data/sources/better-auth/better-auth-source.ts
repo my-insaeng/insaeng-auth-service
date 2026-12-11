@@ -308,6 +308,10 @@ function isInvalidSignedQuery(error: unknown): boolean {
   );
 }
 
+function isUnauthorized(error: unknown): boolean {
+  return error instanceof APIError && error.status === "UNAUTHORIZED";
+}
+
 type SystemSession = Awaited<
   ReturnType<BetterAuth["api"]["insaengSystemSession"]>
 >;
@@ -457,6 +461,24 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
     return new Headers({ cookie: session.cookie });
   }
 
+  private async asSystem<T>(
+    call: (headers: Headers) => Promise<T>,
+  ): Promise<T> {
+    const headers = await this.systemSessionHeaders();
+    const usedSession = this.systemSession;
+    try {
+      return await call(headers);
+    } catch (error) {
+      if (!isUnauthorized(error)) {
+        throw error;
+      }
+      if (this.systemSession === usedSession) {
+        this.systemSession = undefined;
+      }
+      return call(await this.systemSessionHeaders());
+    }
+  }
+
   async listUnrevokedRefreshTokens(
     userId: string,
   ): Promise<BetterAuthRefreshToken[]> {
@@ -528,9 +550,9 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
   }
 
   async listOAuthResources(): Promise<BetterAuthOAuthResource[]> {
-    const resources: unknown = await this.auth.api.adminListOAuthResources({
-      headers: await this.systemSessionHeaders(),
-    });
+    const resources: unknown = await this.asSystem((headers) =>
+      this.auth.api.adminListOAuthResources({ headers }),
+    );
     return resources as BetterAuthOAuthResource[];
   }
 
@@ -538,10 +560,12 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
     identifier: string,
   ): Promise<BetterAuthOAuthResource | null> {
     try {
-      const resource: unknown = await this.auth.api.adminGetOAuthResource({
-        headers: await this.systemSessionHeaders(),
-        params: { identifier },
-      });
+      const resource: unknown = await this.asSystem((headers) =>
+        this.auth.api.adminGetOAuthResource({
+          headers,
+          params: { identifier },
+        }),
+      );
       return resource as BetterAuthOAuthResource;
     } catch (error) {
       if (error instanceof APIError && error.status === "NOT_FOUND") {
@@ -555,21 +579,25 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
     identifier: string,
     resource: BetterAuthOAuthResourceChanges,
   ): Promise<void> {
-    await this.auth.api.adminCreateOAuthResource({
-      headers: await this.systemSessionHeaders(),
-      body: { ...resource, identifier },
-    });
+    await this.asSystem((headers) =>
+      this.auth.api.adminCreateOAuthResource({
+        headers,
+        body: { ...resource, identifier },
+      }),
+    );
   }
 
   async updateOAuthResource(
     identifier: string,
     changes: BetterAuthOAuthResourceChanges,
   ): Promise<void> {
-    await this.auth.api.adminUpdateOAuthResource({
-      headers: await this.systemSessionHeaders(),
-      params: { identifier },
-      body: changes,
-    });
+    await this.asSystem((headers) =>
+      this.auth.api.adminUpdateOAuthResource({
+        headers,
+        params: { identifier },
+        body: changes,
+      }),
+    );
   }
 
   createdUsers(signal: AbortSignal): AsyncIterable<BetterAuthUser> {
@@ -599,9 +627,10 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
     clientId: string,
     registration: BetterAuthOAuthClientRegistration,
   ): Promise<void> {
-    const headers = await this.systemSessionHeaders();
-    await requestedClientId.run(clientId, () =>
-      this.auth.api.adminCreateOAuthClient({ headers, body: registration }),
+    await this.asSystem((headers) =>
+      requestedClientId.run(clientId, () =>
+        this.auth.api.adminCreateOAuthClient({ headers, body: registration }),
+      ),
     );
   }
 
@@ -609,10 +638,12 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
     clientId: string,
     update: BetterAuthOAuthClientUpdate,
   ): Promise<void> {
-    await this.auth.api.adminUpdateOAuthClient({
-      headers: await this.systemSessionHeaders(),
-      body: { client_id: clientId, update },
-    });
+    await this.asSystem((headers) =>
+      this.auth.api.adminUpdateOAuthClient({
+        headers,
+        body: { client_id: clientId, update },
+      }),
+    );
   }
 
   async listClientResources(clientId: string): Promise<string[]> {
@@ -628,19 +659,23 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
     clientId: string,
     identifier: string,
   ): Promise<void> {
-    await this.auth.api.adminLinkClientResource({
-      headers: await this.systemSessionHeaders(),
-      params: { identifier, client_id: clientId },
-    });
+    await this.asSystem((headers) =>
+      this.auth.api.adminLinkClientResource({
+        headers,
+        params: { identifier, client_id: clientId },
+      }),
+    );
   }
 
   async unlinkClientResource(
     clientId: string,
     identifier: string,
   ): Promise<void> {
-    await this.auth.api.adminUnlinkClientResource({
-      headers: await this.systemSessionHeaders(),
-      params: { identifier, client_id: clientId },
-    });
+    await this.asSystem((headers) =>
+      this.auth.api.adminUnlinkClientResource({
+        headers,
+        params: { identifier, client_id: clientId },
+      }),
+    );
   }
 }

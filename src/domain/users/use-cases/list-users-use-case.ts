@@ -27,6 +27,7 @@ export class ListUsersUseCaseImpl implements ListUsersUseCase {
       action: "users:list",
       resource: userDirectoryResource(),
     });
-    return this.repo.list();
+    const users = await this.repo.list();
+    return users.filter((user) => !user.system);
   }
 }

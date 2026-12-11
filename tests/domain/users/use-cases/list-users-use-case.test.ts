@@ -22,14 +22,14 @@ function buildListUsers() {
     aUser({ id: "alice" }),
   ];
   const listUsers = new ListUsersUseCaseImpl(
-    new FakeUsersRepo(...users),
+    new FakeUsersRepo(...users, aUser({ id: "insaeng-system", system: true })),
     assertCan,
   );
   return { users, listUsers };
 }
 
 describe("ListUsersUseCaseImpl", () => {
-  it("lists every user for an admin", async () => {
+  it("lists every user but the system user for an admin", async () => {
     const { users, listUsers } = buildListUsers();
 
     await expect(listUsers.execute({ caller: ada })).resolves.toEqual(users);

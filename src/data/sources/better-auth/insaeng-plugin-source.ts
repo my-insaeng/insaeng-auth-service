@@ -65,6 +65,7 @@ async function consentRefusalUrl(
 
 export class InsaengPluginSource implements BetterAuthPlugin {
   static readonly consentRequiredPath = "/insaeng/consent-required";
+  static readonly systemRole = systemRole;
 
   readonly id = "insaeng";
 
