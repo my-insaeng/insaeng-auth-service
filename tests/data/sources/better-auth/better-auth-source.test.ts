@@ -11,7 +11,7 @@ import {
   SignJWT,
 } from "jose";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PostgresBetterAuthSource } from "../../../../src/data/sources/better-auth/better-auth-source.js";
 import { PostgresPrincipalRolesSource } from "../../../../src/data/sources/db/principal-roles-source.js";
 import { PostgresDbSource } from "../../../../src/data/sources/db/db-source.js";
@@ -28,19 +28,28 @@ const silentLogger = {
   error: () => undefined,
 };
 
-const migratedDatabaseUrl = await freshDatabase();
-await new NodePgMigrationSource({
-  databaseUrl: migratedDatabaseUrl,
-  dir: migrationsDir,
-  logger: silentLogger,
-}).run();
+async function migratedDatabase(): Promise<string> {
+  const databaseUrl = await freshDatabase();
+  await new NodePgMigrationSource({
+    databaseUrl,
+    dir: migrationsDir,
+    logger: silentLogger,
+  }).run();
+  return databaseUrl;
+}
+
+const migratedDatabaseUrl = await migratedDatabase();
+const rotatingDatabaseUrl = await migratedDatabase();
 const emptyDatabaseUrl = await freshDatabase();
 
 const baseUrl = "https://auth.apps.example.test";
 
 const migratedPool = new pg.Pool({ connectionString: migratedDatabaseUrl });
+const rotatingPool = new pg.Pool({ connectionString: rotatingDatabaseUrl });
 const emptyPool = new pg.Pool({ connectionString: emptyDatabaseUrl });
-afterAll(() => Promise.all([migratedPool.end(), emptyPool.end()]));
+afterAll(() =>
+  Promise.all([migratedPool.end(), rotatingPool.end(), emptyPool.end()]),
+);
 
 const options = {
   baseUrl,
@@ -367,6 +376,35 @@ describe("PostgresBetterAuthSource", () => {
         source.getVerificationKey(header, flattened),
       ),
     ).rejects.toBeInstanceOf(errors.JWKSNoMatchingKey);
+  });
+
+  it("stops verifying a token a few minutes after its key leaves the JWKS", async () => {
+    const rotatingSource = new PostgresBetterAuthSource({
+      ...options,
+      pool: rotatingPool,
+      principalRoles: new PostgresPrincipalRolesSource(
+        new PostgresDbSource({ pool: rotatingPool }),
+      ),
+    });
+    const token = await rotatingSource.signAccessToken(
+      { sub: "alice", aud: notesResource, roles: [] },
+      60 * 60,
+    );
+    const verify = () =>
+      jwtVerify(token, (header, flattened) =>
+        rotatingSource.getVerificationKey(header, flattened),
+      );
+    await verify();
+
+    await rotatingPool.query("DELETE FROM jwks");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + 10 * 60 * 1000);
+
+      await expect(verify()).rejects.toBeInstanceOf(errors.JWKSNoMatchingKey);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("refuses to create a resource for a user who is not the system user", async () => {
