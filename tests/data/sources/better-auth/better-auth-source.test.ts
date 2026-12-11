@@ -456,6 +456,23 @@ describe("PostgresBetterAuthSource", () => {
     expect(response.status).toBe(200);
   });
 
+  it("ends only the replayed chain when a rotated refresh token is replayed", async () => {
+    const userId = await createPerson();
+    const laptop = await refreshTokenFor(userId);
+    const phone = await refreshTokenFor(userId);
+    const rotated = (await (
+      await refresh(laptop.refreshToken)
+    ).json()) as Record<string, string>;
+
+    const replay = await refresh(laptop.refreshToken);
+    const rotatedRefresh = await refresh(rotated.refresh_token ?? "");
+    const phoneRefresh = await refresh(phone.refreshToken);
+
+    expect(replay.status).toBe(400);
+    expect(rotatedRefresh.status).toBe(400);
+    expect(phoneRefresh.status).toBe(200);
+  });
+
   it("issues a client-credentials JWT to a private_key_jwt client", async () => {
     const { publicKey, privateKey } = await generateKeyPair("EdDSA", {
       crv: "Ed25519",
