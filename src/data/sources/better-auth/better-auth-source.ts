@@ -142,7 +142,7 @@ function createBetterAuth(
       }),
       oauthProvider({
         loginPage: "/login",
-        consentPage: "/consent",
+        consentPage: `/api/auth${InsaengPluginSource.consentRequiredPath}`,
         scopes: ["openid", "profile", "email", "offline_access", "service"],
         grantTypes: [
           "authorization_code",
@@ -166,7 +166,7 @@ function createBetterAuth(
         ],
       }),
       oauthDeviceAuthorization(),
-      new InsaengPluginSource({ systemUserId }),
+      new InsaengPluginSource({ systemUserId, issuer: config.baseUrl }),
     ],
   });
   return auth;
