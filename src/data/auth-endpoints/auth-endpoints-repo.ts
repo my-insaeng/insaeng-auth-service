@@ -7,16 +7,12 @@ import type {
 import type { AuthEndpointsRepo } from "../../domain/auth-endpoints/auth-endpoints-repo.js";
 import type { BetterAuthSource } from "../sources/better-auth/better-auth-source.js";
 
-type ForwardToProvider = (request: Request) => Promise<Response>;
+type RequestMiddleware = (request: Request) => Promise<Request>;
+type ResponseMiddleware = (response: Response) => Promise<Response>;
 
-type AuthEndpointMiddleware = (
-  request: Request,
-  next: ForwardToProvider,
-) => Promise<Response>;
-
-interface AuthEndpointMiddlewareBinding {
+interface EndpointMiddleware<Middleware> {
   readonly endpoint: AuthEndpoint;
-  readonly middleware: AuthEndpointMiddleware;
+  readonly middleware: Middleware;
 }
 
 const discoveryMetadataBody = z.record(z.string(), z.unknown());
@@ -43,45 +39,48 @@ async function rejectsUnknownToken(response: Response): Promise<boolean> {
   );
 }
 
-const answerUnknownTokenRevocation: AuthEndpointMiddleware = async (
-  request,
-  next,
-) => {
-  const response = await next(request);
-  if (!(await rejectsUnknownToken(response))) {
-    return response;
-  }
-  return new Response(null, {
-    status: 200,
-    headers: { "content-type": "application/json" },
-  });
-};
+const answerUnknownTokenRevocation: ResponseMiddleware = async (response) =>
+  (await rejectsUnknownToken(response))
+    ? new Response(null, {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })
+    : response;
 
-const middlewareBindings: readonly AuthEndpointMiddlewareBinding[] = [
+const requestMiddleware: readonly EndpointMiddleware<RequestMiddleware>[] = [];
+const responseMiddleware: readonly EndpointMiddleware<ResponseMiddleware>[] = [
   {
     endpoint: { method: "POST", path: "/api/auth/oauth2/revoke" },
     middleware: answerUnknownTokenRevocation,
   },
 ];
 
-function middlewareFor(request: Request): AuthEndpointMiddleware | undefined {
+function middlewareFor<Middleware>(
+  bindings: readonly EndpointMiddleware<Middleware>[],
+  request: Request,
+): Middleware[] {
   const { pathname } = new URL(request.url);
-  return middlewareBindings.find(
-    ({ endpoint }) =>
-      endpoint.method === request.method && endpoint.path === pathname,
-  )?.middleware;
+  return bindings
+    .filter(
+      ({ endpoint }) =>
+        endpoint.method === request.method && endpoint.path === pathname,
+    )
+    .map(({ middleware }) => middleware);
 }
 
 export class BetterAuthEndpointsRepo implements AuthEndpointsRepo {
   constructor(private readonly source: BetterAuthSource) {}
 
-  forward(request: Request): Promise<Response> {
-    const forwardToProvider: ForwardToProvider = (forwarded) =>
-      this.source.handler(forwarded);
-    const middleware = middlewareFor(request);
-    return middleware === undefined
-      ? forwardToProvider(request)
-      : middleware(request, forwardToProvider);
+  async forward(request: Request): Promise<Response> {
+    let forwarded = request;
+    for (const middleware of middlewareFor(requestMiddleware, request)) {
+      forwarded = await middleware(forwarded);
+    }
+    let response = await this.source.handler(forwarded);
+    for (const middleware of middlewareFor(responseMiddleware, request)) {
+      response = await middleware(response);
+    }
+    return response;
   }
 
   async discoveryMetadata(
