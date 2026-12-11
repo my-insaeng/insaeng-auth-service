@@ -2,10 +2,15 @@ import { randomUUID } from "node:crypto";
 import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import { validatePublicClientJwks } from "@better-auth/oauth-provider/internal";
 import type { AuthContext, BetterAuthPlugin } from "better-auth";
-import { APIError, createAuthEndpoint } from "better-auth/api";
+import {
+  APIError,
+  createAuthEndpoint,
+  createAuthMiddleware,
+} from "better-auth/api";
 import { makeSignature } from "better-auth/crypto";
 import { signJWT } from "better-auth/plugins/jwt";
 import { z } from "zod";
+import { unsupportedPrompts } from "../../../domain/auth-endpoints/auth-endpoint-entity.js";
 
 const systemRole = "insaeng-system";
 
@@ -31,6 +36,36 @@ export interface InsaengPluginOptions {
   issuer: string;
 }
 
+const authorizationQuerySchema = z.object({
+  client_id: z.string(),
+  redirect_uri: z.string(),
+  state: z.string().optional(),
+});
+
+const authorizationClientSchema = z.object({
+  redirectUris: z.array(z.string()),
+  disabled: z.boolean().nullish(),
+});
+
+interface OAuthErrorRedirect {
+  redirectUri: string;
+  error: string;
+  description: string;
+  state: string | null | undefined;
+  issuer: string;
+}
+
+function oauthErrorUrl(redirect: OAuthErrorRedirect): URL {
+  const url = new URL(redirect.redirectUri);
+  url.searchParams.set("error", redirect.error);
+  url.searchParams.set("error_description", redirect.description);
+  if (redirect.state !== null && redirect.state !== undefined) {
+    url.searchParams.set("state", redirect.state);
+  }
+  url.searchParams.set("iss", redirect.issuer);
+  return url;
+}
+
 async function consentRefusalUrl(
   signedQuery: string,
   secret: string,
@@ -49,18 +84,31 @@ async function consentRefusalUrl(
         "the signed authorization query is tampered or expired",
     });
   }
-  const refusal = new URL(redirectUri);
-  refusal.searchParams.set("error", "consent_required");
-  refusal.searchParams.set(
-    "error_description",
-    "consent is not offered; omit prompt=consent",
+  return oauthErrorUrl({
+    redirectUri,
+    error: "consent_required",
+    description: "consent is not offered; omit prompt=consent",
+    state: query.get("state"),
+    issuer,
+  });
+}
+
+async function isRegisteredRedirect(
+  context: AuthContext,
+  clientId: string,
+  redirectUri: string,
+): Promise<boolean> {
+  const client = authorizationClientSchema.safeParse(
+    await context.adapter.findOne({
+      model: "oauthClient",
+      where: [{ field: "clientId", value: clientId }],
+    }),
   );
-  const state = query.get("state");
-  if (state !== null) {
-    refusal.searchParams.set("state", state);
-  }
-  refusal.searchParams.set("iss", issuer);
-  return refusal;
+  return (
+    client.success &&
+    client.data.disabled !== true &&
+    client.data.redirectUris.includes(redirectUri)
+  );
 }
 
 export class InsaengPluginSource implements BetterAuthPlugin {
@@ -69,6 +117,45 @@ export class InsaengPluginSource implements BetterAuthPlugin {
   readonly id = "insaeng";
 
   constructor(readonly options: InsaengPluginOptions) {}
+
+  readonly hooks = {
+    before: [
+      {
+        matcher: (ctx: { path?: string }) => ctx.path === "/oauth2/authorize",
+        handler: createAuthMiddleware(async (ctx) => {
+          const prompt: unknown = ctx.query?.prompt;
+          const refused =
+            typeof prompt === "string" ? unsupportedPrompts(prompt) : [];
+          if (refused.length === 0) {
+            return;
+          }
+          const description = `prompt ${refused.join(" ")} is not supported`;
+          const query = authorizationQuerySchema.safeParse(ctx.query);
+          if (
+            !query.success ||
+            !(await isRegisteredRedirect(
+              ctx.context,
+              query.data.client_id,
+              query.data.redirect_uri,
+            ))
+          ) {
+            throw new APIError("BAD_REQUEST", {
+              error: "invalid_request",
+              error_description: description,
+            });
+          }
+          const refusal = oauthErrorUrl({
+            redirectUri: query.data.redirect_uri,
+            error: "invalid_request",
+            description,
+            state: query.data.state,
+            issuer: this.options.issuer,
+          });
+          throw ctx.redirect(refusal.toString());
+        }),
+      },
+    ],
+  };
 
   readonly endpoints = {
     insaengConsentRequired: createAuthEndpoint(
