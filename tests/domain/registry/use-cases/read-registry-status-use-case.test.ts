@@ -1,6 +1,7 @@
 import { Forbidden, type Principal } from "@insaeng/auth/domain";
 import { beforeAll, describe, expect, it } from "vitest";
 import { InMemoryRegistryStatusRepo } from "../../../../src/data/registry/registry-status-repo.js";
+import { userSubjectGrant } from "../../../../src/domain/grants/grant-entity.js";
 import { ListInertGrantsUseCaseImpl } from "../../../../src/domain/grants/use-cases/list-inert-grants-use-case.js";
 import type { SyncStatus } from "../../../../src/domain/registry/registry-entity.js";
 import { ReadRegistryStatusUseCaseImpl } from "../../../../src/domain/registry/use-cases/read-registry-status-use-case.js";
@@ -68,7 +69,9 @@ describe("ReadRegistryStatusUseCaseImpl", () => {
         { app: anApp({ identity: "https://todo.example", name: "todo" }) },
       ],
       clients: [{ client: aClient(), status: duplicateName }],
-      inertGrants: [{ app: inertGrant.app, grants: [inertGrant] }],
+      inertGrants: [
+        { app: inertGrant.app, grants: [userSubjectGrant(inertGrant)] },
+      ],
     });
   });
 

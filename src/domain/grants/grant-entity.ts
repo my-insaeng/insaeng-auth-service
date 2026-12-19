@@ -8,6 +8,12 @@ export interface GrantSubject {
 }
 
 export interface Grant {
+  readonly userId: string;
+  readonly app: string;
+  readonly role: string;
+}
+
+export interface SubjectGrant {
   readonly subject: GrantSubject;
   readonly app: string;
   readonly role: string;
@@ -19,19 +25,19 @@ export interface PrincipalRoles {
   readonly name?: string;
 }
 
-export function sameSubject(left: GrantSubject, right: GrantSubject): boolean {
-  return left.kind === right.kind && left.id === right.id;
-}
-
 export function sameGrant(left: Grant, right: Grant): boolean {
   return (
-    sameSubject(left.subject, right.subject) &&
+    left.userId === right.userId &&
     left.app === right.app &&
     left.role === right.role
   );
 }
 
-export function grantsOfClient(client: Client): Grant[] {
+export function userSubjectGrant({ userId, app, role }: Grant): SubjectGrant {
+  return { subject: { kind: "user", id: userId }, app, role };
+}
+
+export function grantsOfClient(client: Client): SubjectGrant[] {
   return client.grants.flatMap(({ app, roles }) =>
     roles.map((role) => ({
       subject: { kind: "client", id: client.id },
@@ -69,19 +75,5 @@ export class UnknownUser extends Error {
 
   constructor(readonly userId: string) {
     super(`User ${userId} does not exist`);
-  }
-}
-
-export class ClientGrantsAreDeclared extends Error {
-  override readonly name = "ClientGrantsAreDeclared";
-
-  constructor(readonly clientId: string) {
-    super(`Client ${clientId} grants are declared on its Client resource`);
-  }
-}
-
-export function requireUserSubject(subject: GrantSubject): void {
-  if (subject.kind !== "user") {
-    throw new ClientGrantsAreDeclared(subject.id);
   }
 }

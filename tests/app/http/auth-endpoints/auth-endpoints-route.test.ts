@@ -525,9 +525,8 @@ describe("AuthEndpointsRoute access-token roles", () => {
   it("gives a user's tokens for two apps each app's roles", async () => {
     const userId = await flow.createUser();
     const grants = new PostgresGrantsRepo(db);
-    const subject = { kind: "user", id: userId } as const;
-    await grants.add({ subject, app: notes.identity, role: "writer" });
-    await grants.add({ subject, app: photos.identity, role: "viewer" });
+    await grants.add({ userId, app: notes.identity, role: "writer" });
+    await grants.add({ userId, app: photos.identity, role: "viewer" });
 
     const onNotes = await userTokenOn(userId, notes.identity);
     const onPhotos = await userTokenOn(userId, photos.identity);

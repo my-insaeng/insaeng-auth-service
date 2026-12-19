@@ -16,7 +16,7 @@ const todo = "https://todo.apps.jaewonyang.com";
 const aliceNotes = aUserGrant();
 const aliceTodo = aUserGrant({ app: todo, role: "owner" });
 const carolTodo = aUserGrant({
-  subject: { kind: "user", id: "carol" },
+  userId: "carol",
   app: todo,
 });
 

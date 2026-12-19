@@ -1,10 +1,11 @@
 import {
   appDefinesRole,
   grantsOfClient,
-  sameSubject,
+  userSubjectGrant,
   type Grant,
   type GrantSubject,
   type PrincipalRoles,
+  type SubjectGrant,
 } from "../../../src/domain/grants/grant-entity.js";
 import type {
   PrincipalRolesQuery,
@@ -81,11 +82,11 @@ export class FakePrincipalRolesRepo implements PrincipalRolesRepo {
     return [...new Set(roles)].sort();
   }
 
-  private grantsOf(subject: GrantSubject): Grant[] {
+  private grantsOf(subject: GrantSubject): SubjectGrant[] {
     if (subject.kind === "user") {
-      return (this.world.grants ?? []).filter((grant) =>
-        sameSubject(grant.subject, subject),
-      );
+      return (this.world.grants ?? [])
+        .filter((grant) => grant.userId === subject.id)
+        .map(userSubjectGrant);
     }
     return (this.world.clients ?? [])
       .filter((client) => client.id === subject.id && client.enabled)

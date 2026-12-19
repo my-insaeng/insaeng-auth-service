@@ -1,7 +1,6 @@
 import { Forbidden, type Principal } from "@insaeng/auth/domain";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
-  ClientGrantsAreDeclared,
   UnknownApp,
   UnknownRole,
   UnknownUser,
@@ -37,7 +36,7 @@ beforeAll(async () => {
 function buildGrantRole() {
   const grants = new FakeGrantsRepo();
   const registry = new FakeRegistryStoreRepo({ apps: [anApp(), disabled] });
-  const users = new FakeUsersRepo(aUser({ id: aUserGrant().subject.id }));
+  const users = new FakeUsersRepo(aUser({ id: aUserGrant().userId }));
   const grantRole = new GrantRoleUseCaseImpl(
     grants,
     registry,
@@ -88,20 +87,12 @@ describe("GrantRoleUseCaseImpl", () => {
 
   it("refuses a user that does not exist", async () => {
     const { grants, grantRole } = buildGrantRole();
-    const subject = { kind: "user", id: "ghost-user" } as const;
-
     await expect(
-      grantRole.execute({ ...aUserGrant({ subject }), caller: ada }),
+      grantRole.execute({
+        ...aUserGrant({ userId: "ghost-user" }),
+        caller: ada,
+      }),
     ).rejects.toBeInstanceOf(UnknownUser);
     expect(grants.grants).toEqual([]);
-  });
-
-  it("refuses a client subject", async () => {
-    const { grantRole } = buildGrantRole();
-    const subject = { kind: "client", id: "insaeng-cli" } as const;
-
-    await expect(
-      grantRole.execute({ ...aUserGrant({ subject }), caller: ada }),
-    ).rejects.toBeInstanceOf(ClientGrantsAreDeclared);
   });
 });

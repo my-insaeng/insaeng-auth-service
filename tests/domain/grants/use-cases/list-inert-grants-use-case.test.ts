@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { userSubjectGrant } from "../../../../src/domain/grants/grant-entity.js";
 import { ListInertGrantsUseCaseImpl } from "../../../../src/domain/grants/use-cases/list-inert-grants-use-case.js";
 import {
   aUserGrant,
@@ -57,7 +58,7 @@ describe("ListInertGrantsUseCaseImpl", () => {
         {
           app: notes.identity,
           grants: [
-            editor,
+            userSubjectGrant(editor),
             {
               subject: { kind: "client", id: "backup" },
               app: notes.identity,
@@ -65,7 +66,7 @@ describe("ListInertGrantsUseCaseImpl", () => {
             },
           ],
         },
-        { app: removed, grants: [orphan] },
+        { app: removed, grants: [userSubjectGrant(orphan)] },
       ],
     });
   });

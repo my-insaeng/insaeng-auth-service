@@ -4,7 +4,7 @@ import {
   type Action,
   type GrantLedgerResource,
 } from "../../authz/authz-entity.js";
-import { requireUserSubject, type Grant } from "../grant-entity.js";
+import type { Grant } from "../grant-entity.js";
 import type { GrantsRepo } from "../grants-repo.js";
 
 export interface RevokeRoleInput extends Grant {
@@ -27,7 +27,6 @@ export class RevokeRoleUseCaseImpl implements RevokeRoleUseCase {
       action: "grants:write",
       resource: grantLedgerResource(),
     });
-    requireUserSubject(grant.subject);
     await this.grants.remove(grant);
   }
 }

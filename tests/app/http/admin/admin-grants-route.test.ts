@@ -5,7 +5,6 @@ import { AdminGrantsRoute } from "../../../../src/app/http/admin/admin-grants-ro
 import { HonoHttpServer } from "../../../../src/app/http/http-server.js";
 import { SessionAuthenticationMiddleware } from "../../../../src/app/http/session-authentication-middleware.js";
 import {
-  ClientGrantsAreDeclared,
   UnknownApp,
   UnknownRole,
   UnknownUser,
@@ -29,7 +28,7 @@ const adminCookie = "__Secure-better-auth.session_token=admin";
 const admin: Principal = { kind: "user", id: "root", roles: ["admin"] };
 const problemContentType = "application/problem+json";
 const aliceViewer: Grant = {
-  subject: { kind: "user", id: "alice" },
+  userId: "alice",
   app: "home",
   role: "viewer",
 };
@@ -93,8 +92,7 @@ function post(body: unknown): RequestInit {
 
 const asAdmin: RequestInit = { headers: { cookie: adminCookie } };
 const revokeAsAdmin: RequestInit = { ...asAdmin, method: "DELETE" };
-const revokeAliceViewer =
-  "/api/admin/grants?subjectKind=user&subjectId=alice&app=home&role=viewer";
+const revokeAliceViewer = "/api/admin/grants?userId=alice&app=home&role=viewer";
 
 describe("AdminGrantsRoute", () => {
   it("lists every grant for the session's caller", async () => {
@@ -143,11 +141,6 @@ describe("AdminGrantsRoute", () => {
       "App home does not define role viewer",
     ],
     [new UnknownUser("ghost-user"), 422, "User ghost-user does not exist"],
-    [
-      new ClientGrantsAreDeclared("backup"),
-      409,
-      "Client backup grants are declared on its Client resource",
-    ],
     [new Forbidden("grants:write"), 403, "The caller may not grants:write"],
   ])(
     "answers %s from granting with a problem",
@@ -174,7 +167,24 @@ describe("AdminGrantsRoute", () => {
 
     const response = await app.request(
       "/api/admin/grants",
-      post({ subject: aliceViewer.subject, app: "home" }),
+      post({ userId: aliceViewer.userId, app: "home" }),
+    );
+
+    expect(response.status).toBe(400);
+    expect(response.headers.get("content-type")).toBe(problemContentType);
+    expect(grantRole.inputs).toEqual([]);
+  });
+
+  it("answers a grant naming a client with a 400 problem", async () => {
+    const { app, grantRole } = buildApp();
+
+    const response = await app.request(
+      "/api/admin/grants",
+      post({
+        subject: { kind: "client", id: "backup" },
+        app: "home",
+        role: "viewer",
+      }),
     );
 
     expect(response.status).toBe(400);
@@ -192,23 +202,35 @@ describe("AdminGrantsRoute", () => {
     expect(revokeRole.inputs).toEqual([{ ...aliceViewer, caller: admin }]);
   });
 
-  it.each([
-    [new ClientGrantsAreDeclared("alice"), 409],
-    [new Forbidden("grants:write"), 403],
-  ])("answers %s from revoking with a problem", async (error, status) => {
-    const { app } = buildApp({ revokeFailure: error });
+  it("answers Forbidden from revoking with a 403 problem", async () => {
+    const { app } = buildApp({
+      revokeFailure: new Forbidden("grants:write"),
+    });
 
     const response = await app.request(revokeAliceViewer, revokeAsAdmin);
 
-    expect(response.status).toBe(status);
+    expect(response.status).toBe(403);
     expect(response.headers.get("content-type")).toBe(problemContentType);
+  });
+
+  it("answers a revoke naming a client with a 400 problem", async () => {
+    const { app, revokeRole } = buildApp();
+
+    const response = await app.request(
+      "/api/admin/grants?subjectKind=client&subjectId=backup&app=home&role=viewer",
+      revokeAsAdmin,
+    );
+
+    expect(response.status).toBe(400);
+    expect(response.headers.get("content-type")).toBe(problemContentType);
+    expect(revokeRole.inputs).toEqual([]);
   });
 
   it("answers a revoke without a role with a 400 problem", async () => {
     const { app, revokeRole } = buildApp();
 
     const response = await app.request(
-      "/api/admin/grants?subjectKind=user&subjectId=alice&app=home",
+      "/api/admin/grants?userId=alice&app=home",
       revokeAsAdmin,
     );
 

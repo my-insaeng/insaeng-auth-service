@@ -42,25 +42,19 @@ describeGrantsRepoContract("PostgresGrantsRepo", async () => {
 describe("PostgresGrantsRepo", () => {
   beforeEach(emptyGrants);
 
-  it("lists grants by subject kind, subject, app and role", async () => {
-    const clientReads = aUserGrant({ subject: { kind: "client", id: "cli" } });
+  it("lists grants by user, app and role", async () => {
     const aliceReadsNotes = aUserGrant();
     const aliceReadsPhotos = aUserGrant({
       app: "https://photos.apps.jaewonyang.com",
     });
-    const bobReads = aUserGrant({ subject: { kind: "user", id: "bob" } });
-    const bobWrites = aUserGrant({
-      subject: { kind: "user", id: "bob" },
-      role: "writer",
-    });
+    const bobReads = aUserGrant({ userId: "bob" });
+    const bobWrites = aUserGrant({ userId: "bob", role: "writer" });
     await repo.add(bobWrites);
     await repo.add(aliceReadsPhotos);
-    await repo.add(clientReads);
     await repo.add(bobReads);
     await repo.add(aliceReadsNotes);
 
     await expect(repo.listAll()).resolves.toEqual([
-      clientReads,
       aliceReadsNotes,
       aliceReadsPhotos,
       bobReads,

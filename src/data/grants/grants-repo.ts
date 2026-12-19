@@ -19,14 +19,14 @@ const grantOrder = `ORDER BY subject_kind, subject_id, app_identity, role`;
 
 function toGrant(row: GrantRow): Grant {
   return {
-    subject: { kind: row.subject_kind, id: row.subject_id },
+    userId: row.subject_id,
     app: row.app_identity,
     role: row.role,
   };
 }
 
 function grantKey(grant: Grant): string[] {
-  return [grant.subject.kind, grant.subject.id, grant.app, grant.role];
+  return ["user", grant.userId, grant.app, grant.role];
 }
 
 export class PostgresGrantsRepo implements GrantsRepo {
