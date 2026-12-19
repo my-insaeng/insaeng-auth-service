@@ -416,10 +416,10 @@ describe("PostgresBetterAuthSource", () => {
     ).rejects.toMatchObject({ statusCode: 401 });
   });
 
-  it("renews the system session once it is deleted", async () => {
-    const cached = await source.getSession(await source.systemSessionHeaders());
+  it("creates a new system session for an admin call after the last one is deleted", async () => {
+    const last = await source.getSession(await source.systemSessionHeaders());
     const { internalAdapter } = await source.auth.$context;
-    await internalAdapter.deleteSession(cached?.session.token ?? "");
+    await internalAdapter.deleteSession(last?.session.token ?? "");
 
     await expect(source.listOAuthResources()).resolves.toEqual(
       expect.any(Array),

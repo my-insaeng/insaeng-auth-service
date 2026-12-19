@@ -411,6 +411,38 @@ describe("main", () => {
     await service.stop();
   });
 
+  it("refuses /verify for an app stored after start because it serves the apps loaded at start", async () => {
+    const service = await main(env);
+    await withProvider((source, db) =>
+      new ProviderRegistryStoreRepo(source, db).upsertApp({
+        identity: notesIdentity,
+        name: "notes",
+        displayName: "Notes",
+        roles: [{ name: "reader", description: "Reads notes" }],
+        enabled: true,
+      }),
+    );
+    const cookie = await sessionCookieWithNotesRole();
+
+    const response = await fetch(
+      `http://localhost:${String(service.port)}/verify`,
+      {
+        headers: {
+          "X-Forwarded-Host": notesHost,
+          "X-Forwarded-Method": "GET",
+          Accept: "application/json",
+          Cookie: cookie,
+        },
+      },
+    );
+
+    expect(response.status).toBe(403);
+    expect(await response.text()).toContain(
+      "The requested host is not a registered, enabled app.",
+    );
+    await service.stop();
+  });
+
   it("redirects an HTML request without credentials at /verify to /login", async () => {
     const service = await main(env, { registryPath: await notesRegistry() });
 

@@ -21,7 +21,7 @@ export async function main(
   options: DependencyOptions = {},
 ): Promise<Service> {
   const config: AppConfig = new EnvAppConfig(env);
-  const { logger, app, bootstrapAdmins, syncRegistry, close } =
+  const { logger, app, bootstrapAdmins, syncRegistry, loadApps, close } =
     createDependencies(config, options);
 
   try {
@@ -42,6 +42,7 @@ export async function main(
       },
       "synced the registry",
     );
+    await loadApps();
     const server = await new NodeHttpRunner(app, config.port).start();
     logger.info({ port: server.port }, "listening");
 

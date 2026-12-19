@@ -23,6 +23,7 @@ import { BetterAuthDevicesRepo } from "./data/devices/devices-repo.js";
 import { PostgresGrantsRepo } from "./data/grants/grants-repo.js";
 import { PostgresPrincipalRolesRepo } from "./data/grants/principal-roles-repo.js";
 import { FileDeclaredRegistryRepo } from "./data/registry/file-declared-registry-repo.js";
+import { SnapshotAppsRepo } from "./data/registry/apps-repo.js";
 import { ProviderRegistryStoreRepo } from "./data/registry/registry-store-repo.js";
 import { BetterAuthSessionsRepo } from "./data/sessions/sessions-repo.js";
 import { BetterAuthSignInRepo } from "./data/sign-in/sign-in-repo.js";
@@ -67,6 +68,7 @@ export interface Dependencies {
   app: OpenAPIHono;
   bootstrapAdmins: BootstrapAdminsUseCase;
   syncRegistry: SyncRegistryUseCase;
+  loadApps: () => Promise<void>;
   close: () => Promise<void>;
 }
 
@@ -107,6 +109,7 @@ export function createDependencies(
     principalRolesSource,
   );
   const registryStoreRepo = new ProviderRegistryStoreRepo(betterAuth, db);
+  const appsRepo = new SnapshotAppsRepo(registryStoreRepo);
   const declaredRegistryRepo = new FileDeclaredRegistryRepo(
     jsonFileSource,
     registryPath,
@@ -148,13 +151,13 @@ export function createDependencies(
   const listGrants = new ListGrantsUseCaseImpl(grantsRepo, assertCan);
   const grantRole = new GrantRoleUseCaseImpl(
     grantsRepo,
-    registryStoreRepo,
+    appsRepo,
     usersRepo,
     assertCan,
   );
   const revokeRole = new RevokeRoleUseCaseImpl(grantsRepo, assertCan);
   const decideAuthz = new DecideAuthzUseCaseImpl(
-    registryStoreRepo,
+    appsRepo,
     bearerVerifyRepo,
     sessionsRepo,
     principalRolesRepo,
@@ -206,6 +209,7 @@ export function createDependencies(
     app: server.app,
     bootstrapAdmins,
     syncRegistry,
+    loadApps: () => appsRepo.load(),
     close: () => pool.end(),
   };
 }
