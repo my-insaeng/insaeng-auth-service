@@ -1,12 +1,26 @@
 import { z } from "zod";
-import {
-  authEndpoints,
-  type DiscoveryDocument,
-  type DiscoveryMetadata,
+import type {
+  AuthEndpoint,
+  DiscoveryDocument,
+  DiscoveryMetadata,
 } from "../../domain/auth-endpoints/auth-endpoint-entity.js";
 import type { AuthEndpointsRepo } from "../../domain/auth-endpoints/auth-endpoints-repo.js";
 import type { BetterAuthSource } from "../sources/better-auth/better-auth-source.js";
 import { InsaengPluginSource } from "../sources/better-auth/insaeng-plugin-source.js";
+
+const servedEndpoints: readonly AuthEndpoint[] = [
+  { method: "POST", path: "/api/auth/oauth2/token" },
+  { method: "POST", path: "/api/auth/oauth2/revoke" },
+  { method: "GET", path: "/api/auth/oauth2/userinfo" },
+  { method: "POST", path: "/api/auth/oauth2/userinfo" },
+  { method: "GET", path: "/api/auth/oauth2/authorize" },
+  { method: "GET", path: "/api/auth/callback/google" },
+  { method: "POST", path: "/api/auth/sign-out" },
+  { method: "GET", path: "/api/auth/get-session" },
+  { method: "GET", path: "/api/auth/jwks" },
+  { method: "GET", path: "/api/auth/token" },
+  { method: "GET", path: "/api/auth/insaeng/consent-required" },
+];
 
 const discoveryMetadataBody = z.record(z.string(), z.unknown());
 const providerErrorBody = z.object({ error_description: z.string() });
@@ -32,7 +46,7 @@ function isServedLocation(location: unknown): boolean {
     return false;
   }
   const { pathname } = new URL(location);
-  return authEndpoints.some((endpoint) => endpoint.path === pathname);
+  return servedEndpoints.some((endpoint) => endpoint.path === pathname);
 }
 
 function isOffered(key: string, metadata: DiscoveryMetadata): boolean {
@@ -142,6 +156,10 @@ export class BetterAuthEndpointsRepo implements AuthEndpointsRepo {
       "handler" | "authServerMetadata" | "openIdConfiguration"
     >,
   ) {}
+
+  endpoints(): readonly AuthEndpoint[] {
+    return servedEndpoints;
+  }
 
   async forward(request: Request): Promise<Response> {
     return normalizedResponse(request, await this.source.handler(request));

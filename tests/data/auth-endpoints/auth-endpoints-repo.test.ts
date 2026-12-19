@@ -66,6 +66,26 @@ beforeAll(async () => {
   await flow.registerPublicClient(client, "Notes web");
 });
 
+describe("BetterAuthEndpointsRepo endpoints", () => {
+  it("lists the better-auth endpoints the service serves", () => {
+    expect(repo.endpoints()).toEqual(
+      expect.arrayContaining([
+        { method: "POST", path: "/api/auth/oauth2/token" },
+        { method: "GET", path: "/api/auth/oauth2/authorize" },
+        { method: "GET", path: "/api/auth/get-session" },
+      ]),
+    );
+  });
+
+  it("leaves out the device flow and the provider's admin endpoints", () => {
+    const paths = repo.endpoints().map(({ path }) => path);
+
+    expect(paths).not.toContain("/api/auth/device/code");
+    expect(paths).not.toContain("/api/auth/oauth2/register");
+    expect(paths).not.toContain("/api/auth/oauth2/introspect");
+  });
+});
+
 describe("BetterAuthEndpointsRepo discovery metadata", () => {
   it.each(["oauth-authorization-server", "openid-configuration"] as const)(
     "reads the provider's %s metadata",
