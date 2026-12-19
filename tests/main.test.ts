@@ -7,11 +7,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DbSource } from "../src/data/sources/db/db-source.js";
 import { PostgresGrantsRepo } from "../src/data/grants/grants-repo.js";
 import { ProviderRegistryStoreRepo } from "../src/data/registry/registry-store-repo.js";
-import { PostgresBetterAuthSource } from "../src/data/sources/better-auth/better-auth-source.js";
 import { PostgresPrincipalRolesSource } from "../src/data/sources/db/principal-roles-source.js";
 import { PostgresDbSource } from "../src/data/sources/db/db-source.js";
 import { main } from "../src/main.js";
-import { BetterAuthFlow } from "./support/better-auth-flow.js";
+import {
+  BetterAuthFlow,
+  type BetterAuthSources,
+  betterAuthSources,
+} from "./support/better-auth-flow.js";
 import { freshDatabase } from "./support/fresh-database.js";
 
 const databaseUrl = await freshDatabase();
@@ -135,12 +138,12 @@ function notesRegistry(): Promise<string> {
 }
 
 async function withProvider<T>(
-  use: (source: PostgresBetterAuthSource, db: DbSource) => Promise<T>,
+  use: (sources: BetterAuthSources, db: DbSource) => Promise<T>,
 ): Promise<T> {
   const pool = new pg.Pool({ connectionString: databaseUrl });
   try {
     const db = new PostgresDbSource({ pool });
-    const source = new PostgresBetterAuthSource({
+    const sources = betterAuthSources({
       pool,
       baseUrl: env.BASE_URL,
       secret: env.BETTER_AUTH_SECRET,
@@ -149,15 +152,15 @@ async function withProvider<T>(
       cookieDomain: env.COOKIE_DOMAIN,
       principalRoles: new PostgresPrincipalRolesSource(db),
     });
-    return await use(source, db);
+    return await use(sources, db);
   } finally {
     await pool.end();
   }
 }
 
 function sessionCookieWithNotesRole(): Promise<string> {
-  return withProvider(async (source, db) => {
-    const flow = new BetterAuthFlow(source);
+  return withProvider(async ({ instance }, db) => {
+    const flow = new BetterAuthFlow(instance);
     const userId = await flow.createUser();
     await new PostgresGrantsRepo(db).add({
       userId,
@@ -178,7 +181,7 @@ describe("main", () => {
     const service = await main(env, { registryPath: await notesRegistry() });
     await service.stop();
 
-    const apps = await withProvider((source, db) =>
+    const apps = await withProvider(({ source }, db) =>
       new ProviderRegistryStoreRepo(source, db).listApps(),
     );
     expect(apps).toContainEqual({
@@ -377,7 +380,7 @@ describe("main", () => {
 
   it("refuses /verify for an app stored after start because it serves the apps loaded at start", async () => {
     const service = await main(env);
-    await withProvider((source, db) =>
+    await withProvider(({ source }, db) =>
       new ProviderRegistryStoreRepo(source, db).upsertApp({
         identity: notesIdentity,
         name: "notes",

@@ -29,7 +29,11 @@ import { BetterAuthSessionsRepo } from "./data/sessions/sessions-repo.js";
 import { BetterAuthSignInRepo } from "./data/sign-in/sign-in-repo.js";
 import { BetterAuthTokenMinterRepo } from "./data/tokens/token-minter-repo.js";
 import { BetterAuthUsersRepo } from "./data/users/users-repo.js";
+import { PostgresBetterAuthHttpSource } from "./data/sources/better-auth/better-auth-http-source.js";
+import { PostgresBetterAuthInstanceSource } from "./data/sources/better-auth/better-auth-instance-source.js";
+import { PostgresBetterAuthKeysSource } from "./data/sources/better-auth/better-auth-keys-source.js";
 import { PostgresBetterAuthSource } from "./data/sources/better-auth/better-auth-source.js";
+import { PostgresBetterAuthTokenSignerSource } from "./data/sources/better-auth/better-auth-token-signer-source.js";
 import { PostgresDbSource } from "./data/sources/db/db-source.js";
 import { PostgresPrincipalRolesSource } from "./data/sources/db/principal-roles-source.js";
 import { FsJsonFileSource } from "./data/sources/file/json-file-source.js";
@@ -86,7 +90,7 @@ export function createDependencies(
   // Data
   const db = new PostgresDbSource({ pool });
   const principalRolesSource = new PostgresPrincipalRolesSource(db);
-  const betterAuth = new PostgresBetterAuthSource({
+  const betterAuthInstance = new PostgresBetterAuthInstanceSource({
     pool,
     baseUrl: config.baseUrl,
     secret: config.betterAuthSecret,
@@ -95,12 +99,18 @@ export function createDependencies(
     cookieDomain: config.cookieDomain,
     principalRoles: principalRolesSource,
   });
+  const betterAuth = new PostgresBetterAuthSource(betterAuthInstance);
+  const betterAuthHttp = new PostgresBetterAuthHttpSource(betterAuthInstance);
+  const betterAuthKeys = new PostgresBetterAuthKeysSource(betterAuthInstance);
+  const betterAuthTokenSigner = new PostgresBetterAuthTokenSignerSource(
+    betterAuthInstance,
+  );
   const jsonFileSource = new FsJsonFileSource();
   const signInRepo = new BetterAuthSignInRepo(betterAuth);
   const usersRepo = new BetterAuthUsersRepo(betterAuth);
   const sessionsRepo = new BetterAuthSessionsRepo(betterAuth);
   const devicesRepo = new BetterAuthDevicesRepo(betterAuth);
-  const authEndpointsRepo = new BetterAuthEndpointsRepo(betterAuth);
+  const authEndpointsRepo = new BetterAuthEndpointsRepo(betterAuthHttp);
   const grantsRepo = new PostgresGrantsRepo(db);
   const principalRolesRepo = new PostgresPrincipalRolesRepo(
     principalRolesSource,
@@ -112,13 +122,13 @@ export function createDependencies(
     registryPath,
   );
   const bearerVerifyRepo = new LocalBearerVerifyRepo({
-    source: betterAuth,
+    source: betterAuthKeys,
     issuer: config.baseUrl,
     authzDir,
   });
-  const tokenMinterRepo = new BetterAuthTokenMinterRepo(betterAuth);
+  const tokenMinterRepo = new BetterAuthTokenMinterRepo(betterAuthTokenSigner);
   const { authRepo } = createAuthData({
-    keys: (header, token) => betterAuth.getVerificationKey(header, token),
+    keys: (header, token) => betterAuthKeys.getVerificationKey(header, token),
     issuer: config.baseUrl,
     audience: config.baseUrl,
     authzDir,

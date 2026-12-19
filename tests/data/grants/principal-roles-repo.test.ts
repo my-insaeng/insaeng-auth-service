@@ -4,7 +4,7 @@ import { PostgresPrincipalRolesRepo } from "../../../src/data/grants/principal-r
 import { ProviderRegistryStoreRepo } from "../../../src/data/registry/registry-store-repo.js";
 import { PostgresDbSource } from "../../../src/data/sources/db/db-source.js";
 import {
-  migratedBetterAuthSource,
+  migratedBetterAuth,
   migratedPool,
 } from "../../support/better-auth-flow.js";
 import type { PrincipalRolesWorld } from "../../support/grants/fake-principal-roles-repo.js";
@@ -13,7 +13,7 @@ import { describePrincipalRolesRepoContract } from "../../support/grants/princip
 const pool = await migratedPool();
 const db = new PostgresDbSource({ pool });
 const registry = new ProviderRegistryStoreRepo(
-  await migratedBetterAuthSource(pool),
+  (await migratedBetterAuth(pool)).source,
   db,
 );
 const grants = new PostgresGrantsRepo(db);

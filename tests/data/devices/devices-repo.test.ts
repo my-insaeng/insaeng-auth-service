@@ -2,12 +2,12 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { BetterAuthDevicesRepo } from "../../../src/data/devices/devices-repo.js";
 import {
   BetterAuthFlow,
-  migratedBetterAuthSource,
+  migratedBetterAuth,
 } from "../../support/better-auth-flow.js";
 
-const source = await migratedBetterAuthSource();
+const { instance, source } = await migratedBetterAuth();
 const repo = new BetterAuthDevicesRepo(source);
-const flow = new BetterAuthFlow(source);
+const flow = new BetterAuthFlow(instance);
 
 const clientName = "insaeng CLI";
 const client = {

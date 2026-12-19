@@ -1,10 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import {
-  BetterAuthFlow,
-  migratedBetterAuthSource,
-} from "./better-auth-flow.js";
+import { BetterAuthFlow, migratedBetterAuth } from "./better-auth-flow.js";
 
-const flow = new BetterAuthFlow(await migratedBetterAuthSource());
+const { instance } = await migratedBetterAuth();
+const flow = new BetterAuthFlow(instance);
 const client = {
   clientId: "insaeng-cli",
   redirectUri: "http://127.0.0.1:8765/callback",

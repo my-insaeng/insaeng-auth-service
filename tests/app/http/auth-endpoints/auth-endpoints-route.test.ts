@@ -22,13 +22,13 @@ import { PostgresGrantsRepo } from "../../../../src/data/grants/grants-repo.js";
 import { ProviderRegistryStoreRepo } from "../../../../src/data/registry/registry-store-repo.js";
 import { PostgresDbSource } from "../../../../src/data/sources/db/db-source.js";
 import { BetterAuthUsersRepo } from "../../../../src/data/users/users-repo.js";
-import { PostgresBetterAuthSource } from "../../../../src/data/sources/better-auth/better-auth-source.js";
+import { PostgresBetterAuthInstanceSource } from "../../../../src/data/sources/better-auth/better-auth-instance-source.js";
 import { ForwardAuthEndpointUseCaseImpl } from "../../../../src/domain/auth-endpoints/use-cases/forward-auth-endpoint-use-case.js";
 import { ListAuthEndpointsUseCaseImpl } from "../../../../src/domain/auth-endpoints/use-cases/list-auth-endpoints-use-case.js";
 import {
   BetterAuthFlow,
   flowBaseUrl,
-  migratedBetterAuthSource,
+  migratedBetterAuth,
   migratedPool,
   pkceAuthorization,
 } from "../../../support/better-auth-flow.js";
@@ -39,8 +39,8 @@ import {
 } from "../../../support/registry/fake-repos.js";
 
 const pool = await migratedPool();
-const source = await migratedBetterAuthSource(pool);
-const flow = new BetterAuthFlow(source);
+const { instance, source, http } = await migratedBetterAuth(pool);
+const flow = new BetterAuthFlow(instance);
 const tokenEndpoint = `${flowBaseUrl}/api/auth/oauth2/token`;
 const cli = {
   clientId: "insaeng-cli",
@@ -63,7 +63,7 @@ class SignedInAuthentication implements HttpAuthentication {
   }
 }
 
-const authEndpointsRepo = new BetterAuthEndpointsRepo(source);
+const authEndpointsRepo = new BetterAuthEndpointsRepo(http);
 const app = new HonoHttpServer({
   logger: pino({ level: "silent" }),
   authentication: new SignedInAuthentication(),
@@ -88,47 +88,51 @@ async function post(
 
 async function registerServiceClient(): Promise<void> {
   const headers = await flow.sessionHeaders(
-    PostgresBetterAuthSource.defaultSystemUserId,
+    PostgresBetterAuthInstanceSource.defaultSystemUserId,
   );
   const jwk = { ...(await exportJWK(publicKey)), kid: service.kid };
-  await PostgresBetterAuthSource.requestedClientId.run(service.clientId, () =>
-    source.auth.api.adminCreateOAuthClient({
-      headers,
-      body: {
-        token_endpoint_auth_method: "private_key_jwt",
-        jwks: { keys: [{ ...jwk, alg: "EdDSA", use: "sig" }] },
-        grant_types: ["client_credentials"],
-        client_credentials_scopes: ["service"],
-        skip_consent: true,
-        resources: [cli.resource],
-      },
-    }),
+  await PostgresBetterAuthInstanceSource.requestedClientId.run(
+    service.clientId,
+    () =>
+      instance.auth.api.adminCreateOAuthClient({
+        headers,
+        body: {
+          token_endpoint_auth_method: "private_key_jwt",
+          jwks: { keys: [{ ...jwk, alg: "EdDSA", use: "sig" }] },
+          grant_types: ["client_credentials"],
+          client_credentials_scopes: ["service"],
+          skip_consent: true,
+          resources: [cli.resource],
+        },
+      }),
   );
 }
 
 async function registerDeviceClient(): Promise<void> {
   const headers = await flow.sessionHeaders(
-    PostgresBetterAuthSource.defaultSystemUserId,
+    PostgresBetterAuthInstanceSource.defaultSystemUserId,
   );
-  await PostgresBetterAuthSource.requestedClientId.run(deviceClientId, () =>
-    source.auth.api.adminCreateOAuthClient({
-      headers,
-      body: {
-        application_type: "native",
-        token_endpoint_auth_method: "none",
-        grant_types: [deviceCodeGrant, "refresh_token"],
-        scope: "openid offline_access",
-        skip_consent: true,
-        resources: [cli.resource],
-      },
-    }),
+  await PostgresBetterAuthInstanceSource.requestedClientId.run(
+    deviceClientId,
+    () =>
+      instance.auth.api.adminCreateOAuthClient({
+        headers,
+        body: {
+          application_type: "native",
+          token_endpoint_auth_method: "none",
+          grant_types: [deviceCodeGrant, "refresh_token"],
+          scope: "openid offline_access",
+          skip_consent: true,
+          resources: [cli.resource],
+        },
+      }),
   );
 }
 
 async function deviceCodeMintedByTheProvider(): Promise<
   Record<string, string>
 > {
-  const response = await source.handler(
+  const response = await http.handler(
     new Request(`${flowBaseUrl}/api/auth/device/code`, {
       method: "POST",
       headers: {

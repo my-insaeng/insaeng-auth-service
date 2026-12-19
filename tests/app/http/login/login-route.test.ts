@@ -24,7 +24,7 @@ import {
 import {
   BetterAuthFlow,
   flowBaseUrl,
-  migratedBetterAuthSource,
+  migratedBetterAuth,
   pkceAuthorization,
 } from "../../../support/better-auth-flow.js";
 
@@ -139,8 +139,8 @@ describe("LoginRoute with better-auth", () => {
   let app: OpenAPIHono;
 
   beforeAll(async () => {
-    const source = await migratedBetterAuthSource();
-    flow = new BetterAuthFlow(source);
+    const { instance, source, http } = await migratedBetterAuth();
+    flow = new BetterAuthFlow(instance);
     await flow.registerPublicClient(cli, "insaeng CLI");
     app = new HonoHttpServer({
       logger: pino({ level: "silent" }),
@@ -153,10 +153,8 @@ describe("LoginRoute with better-auth", () => {
           }),
         ),
         new AuthEndpointsRoute(
-          new ListAuthEndpointsUseCaseImpl(new BetterAuthEndpointsRepo(source)),
-          new ForwardAuthEndpointUseCaseImpl(
-            new BetterAuthEndpointsRepo(source),
-          ),
+          new ListAuthEndpointsUseCaseImpl(new BetterAuthEndpointsRepo(http)),
+          new ForwardAuthEndpointUseCaseImpl(new BetterAuthEndpointsRepo(http)),
         ),
       ],
     }).app;

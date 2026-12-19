@@ -3,6 +3,7 @@ import { makeSignature } from "better-auth/crypto";
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import { BetterAuthSessionsRepo } from "../../../src/data/sessions/sessions-repo.js";
+import { PostgresBetterAuthInstanceSource } from "../../../src/data/sources/better-auth/better-auth-instance-source.js";
 import { PostgresBetterAuthSource } from "../../../src/data/sources/better-auth/better-auth-source.js";
 import { PostgresPrincipalRolesSource } from "../../../src/data/sources/db/principal-roles-source.js";
 import { PostgresDbSource } from "../../../src/data/sources/db/db-source.js";
@@ -28,7 +29,7 @@ await new NodePgMigrationSource({
 const pool = new pg.Pool({ connectionString: databaseUrl });
 afterAll(() => pool.end());
 
-const source = new PostgresBetterAuthSource({
+const instance = new PostgresBetterAuthInstanceSource({
   pool,
   baseUrl: "https://auth.apps.example.test",
   secret: "test-secret-that-is-at-least-32-characters-long",
@@ -39,6 +40,7 @@ const source = new PostgresBetterAuthSource({
     new PostgresDbSource({ pool }),
   ),
 });
+const source = new PostgresBetterAuthSource(instance);
 const repo = new BetterAuthSessionsRepo(source);
 
 const dayInMs = 24 * 60 * 60 * 1000;
@@ -54,7 +56,7 @@ async function signIn(
   email: string,
   fields: Record<string, unknown> = {},
 ): Promise<SignedInUser> {
-  const context = await source.auth.$context;
+  const context = await instance.auth.$context;
   const user = await context.internalAdapter.createUser(
     {
       email,
@@ -76,7 +78,7 @@ async function signIn(
 }
 
 async function ban(userId: string, banExpires: Date | null): Promise<void> {
-  const context = await source.auth.$context;
+  const context = await instance.auth.$context;
   await context.internalAdapter.updateUser(userId, {
     banned: true,
     banExpires,
@@ -129,7 +131,7 @@ describe("BetterAuthSessionsRepo", () => {
 
   it("refreshes the session cookie once a day has passed", async () => {
     const signedIn = await signIn("returning@example.test");
-    const context = await source.auth.$context;
+    const context = await instance.auth.$context;
     await context.internalAdapter.updateSession(signedIn.sessionToken, {
       expiresAt: new Date(Date.now() + 6 * dayInMs - 60_000),
     });
