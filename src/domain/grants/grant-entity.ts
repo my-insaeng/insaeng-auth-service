@@ -1,4 +1,4 @@
-import type { App, Client } from "../registry/registry-entity.js";
+import type { App } from "../registry/registry-entity.js";
 
 export type GrantSubjectKind = "user" | "client";
 
@@ -9,12 +9,6 @@ export interface GrantSubject {
 
 export interface Grant {
   readonly userId: string;
-  readonly app: string;
-  readonly role: string;
-}
-
-export interface SubjectGrant {
-  readonly subject: GrantSubject;
   readonly app: string;
   readonly role: string;
 }
@@ -30,20 +24,6 @@ export function sameGrant(left: Grant, right: Grant): boolean {
     left.userId === right.userId &&
     left.app === right.app &&
     left.role === right.role
-  );
-}
-
-export function userSubjectGrant({ userId, app, role }: Grant): SubjectGrant {
-  return { subject: { kind: "user", id: userId }, app, role };
-}
-
-export function grantsOfClient(client: Client): SubjectGrant[] {
-  return client.grants.flatMap(({ app, roles }) =>
-    roles.map((role) => ({
-      subject: { kind: "client", id: client.id },
-      app,
-      role,
-    })),
   );
 }
 

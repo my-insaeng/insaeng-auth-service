@@ -40,7 +40,6 @@ import { DecideAuthzUseCaseImpl } from "./domain/authz-decisions/use-cases/decid
 import { VerifyRequestUseCaseImpl } from "./domain/authz-decisions/use-cases/verify-request-use-case.js";
 import { ListDevicesUseCaseImpl } from "./domain/devices/use-cases/list-devices-use-case.js";
 import { RevokeDeviceUseCaseImpl } from "./domain/devices/use-cases/revoke-device-use-case.js";
-import { ListInertGrantsUseCaseImpl } from "./domain/grants/use-cases/list-inert-grants-use-case.js";
 import { GrantRoleUseCaseImpl } from "./domain/grants/use-cases/grant-role-use-case.js";
 import { ListGrantsUseCaseImpl } from "./domain/grants/use-cases/list-grants-use-case.js";
 import { RevokeRoleUseCaseImpl } from "./domain/grants/use-cases/revoke-role-use-case.js";
@@ -163,14 +162,9 @@ export function createDependencies(
     principalRolesRepo,
   );
   const buildClaims = new BuildClaimsUseCaseImpl(principalRolesRepo);
-  const listInertGrants = new ListInertGrantsUseCaseImpl(
-    grantsRepo,
-    registryStoreRepo,
-  );
   const syncRegistry = new SyncRegistryUseCaseImpl(
     declaredRegistryRepo,
     registryStoreRepo,
-    listInertGrants,
   );
   const verifyRequest = new VerifyRequestUseCaseImpl(
     decideAuthz,

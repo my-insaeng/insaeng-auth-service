@@ -62,21 +62,6 @@ export interface Client {
   readonly enabled: boolean;
 }
 
-export type SyncStatus =
-  | { readonly outcome: "ready"; readonly inertGrants: number }
-  | {
-      readonly outcome: "conflict";
-      readonly reason: string;
-      readonly message: string;
-      readonly inertGrants: number;
-    };
-
-export interface RegistrySyncRun {
-  readonly ranAt: Date;
-  readonly apps: ReadonlyMap<string, SyncStatus>;
-  readonly clients: ReadonlyMap<string, SyncStatus>;
-}
-
 export function appIdentity(host: string): string {
   const normalisedHost = host
     .trim()
@@ -97,6 +82,21 @@ export class ClientChangeRefused extends Error {
     message: string,
   ) {
     super(message);
+  }
+}
+
+export class RegistryEntryRefused extends Error {
+  override readonly name = "RegistryEntryRefused";
+
+  constructor(
+    readonly kind: "app" | "client",
+    readonly entry: string,
+    cause: unknown,
+  ) {
+    super(
+      `Could not store ${kind} ${entry}: ${cause instanceof Error ? cause.message : String(cause)}`,
+      { cause },
+    );
   }
 }
 
