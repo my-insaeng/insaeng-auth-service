@@ -1,7 +1,6 @@
-import {
-  type DiscoveryDocument,
-  type DiscoveryMetadata,
-  servedDiscoveryMetadata,
+import type {
+  DiscoveryDocument,
+  DiscoveryMetadata,
 } from "../auth-endpoint-entity.js";
 import type { AuthEndpointsRepo } from "../auth-endpoints-repo.js";
 
@@ -21,8 +20,6 @@ export class GetDiscoveryMetadataUseCaseImpl implements GetDiscoveryMetadataUseC
     document,
     request,
   }: GetDiscoveryMetadataInput): Promise<DiscoveryMetadata> {
-    return servedDiscoveryMetadata(
-      await this.repo.discoveryMetadata(document, request),
-    );
+    return this.repo.discoveryMetadata(document, request);
   }
 }
