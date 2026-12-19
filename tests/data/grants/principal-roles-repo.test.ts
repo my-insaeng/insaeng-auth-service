@@ -1,24 +1,14 @@
-import { describe, expect, it } from "vitest";
 import { PostgresGrantsRepo } from "../../../src/data/grants/grants-repo.js";
 import { PostgresPrincipalRolesSource } from "../../../src/data/sources/db/principal-roles-source.js";
 import { PostgresPrincipalRolesRepo } from "../../../src/data/grants/principal-roles-repo.js";
 import { ProviderRegistryStoreRepo } from "../../../src/data/registry/registry-store-repo.js";
 import { PostgresDbSource } from "../../../src/data/sources/db/db-source.js";
 import {
-  grantsOfClient,
-  userSubjectGrant,
-} from "../../../src/domain/grants/grant-entity.js";
-import { ListInertGrantsUseCaseImpl } from "../../../src/domain/grants/use-cases/list-inert-grants-use-case.js";
-import {
   migratedBetterAuthSource,
   migratedPool,
 } from "../../support/better-auth-flow.js";
 import type { PrincipalRolesWorld } from "../../support/grants/fake-principal-roles-repo.js";
-import {
-  backup,
-  describePrincipalRolesRepoContract,
-  world,
-} from "../../support/grants/principal-roles-repo-contract.js";
+import { describePrincipalRolesRepoContract } from "../../support/grants/principal-roles-repo-contract.js";
 
 const pool = await migratedPool();
 const db = new PostgresDbSource({ pool });
@@ -66,30 +56,3 @@ describePrincipalRolesRepoContract(
     return repo;
   },
 );
-
-describe("PostgresPrincipalRolesRepo", () => {
-  it("leaves out exactly the grants ListInertGrants reports as inert", async () => {
-    await seed(world);
-    const { apps } = await new ListInertGrantsUseCaseImpl(
-      grants,
-      registry,
-    ).execute();
-    const inert = apps.flatMap((app) => app.grants);
-
-    for (const grant of [
-      ...(world.grants ?? []).map(userSubjectGrant),
-      ...grantsOfClient(backup),
-    ]) {
-      const found = await repo.rolesFor(grant);
-      const isInert = inert.some(
-        ({ subject, app, role }) =>
-          subject.kind === grant.subject.kind &&
-          subject.id === grant.subject.id &&
-          app === grant.app &&
-          role === grant.role,
-      );
-
-      expect(found?.roles.includes(grant.role)).toBe(!isInert);
-    }
-  });
-});

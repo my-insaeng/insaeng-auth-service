@@ -88,14 +88,6 @@ export class FileDeclaredRegistryRepo implements DeclaredRegistryRepo {
     return [...(await this.read()).clients];
   }
 
-  writeAppStatus(): Promise<void> {
-    return Promise.resolve();
-  }
-
-  writeClientStatus(): Promise<void> {
-    return Promise.resolve();
-  }
-
   private async read(): Promise<DeclaredRegistry> {
     const registry = await this.source.read(this.path, registrySchema);
     const problems = declaredRegistryProblems(registry);

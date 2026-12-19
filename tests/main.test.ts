@@ -213,7 +213,7 @@ describe("main", () => {
           },
         ],
       },
-      "jwks must contain only public asymmetric keys",
+      "Could not store client notes-service: jwks must contain only public asymmetric keys",
     ],
   ])(
     "refuses to start when registry.json %s",

@@ -35,13 +35,7 @@ export async function main(
     });
     logger.info({ promoted }, "promoted bootstrap admins");
     const synced = await syncRegistry.execute();
-    logger.info(
-      {
-        apps: Object.fromEntries(synced.apps),
-        clients: Object.fromEntries(synced.clients),
-      },
-      "synced the registry",
-    );
+    logger.info(synced, "synced the registry");
     await loadApps();
     const server = await new NodeHttpRunner(app, config.port).start();
     logger.info({ port: server.port }, "listening");

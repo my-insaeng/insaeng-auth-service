@@ -1,11 +1,8 @@
 import {
   appDefinesRole,
-  grantsOfClient,
-  userSubjectGrant,
   type Grant,
   type GrantSubject,
   type PrincipalRoles,
-  type SubjectGrant,
 } from "../../../src/domain/grants/grant-entity.js";
 import type {
   PrincipalRolesQuery,
@@ -16,6 +13,26 @@ import type {
   Client,
 } from "../../../src/domain/registry/registry-entity.js";
 import { isBanActive } from "../../../src/domain/sessions/session-entity.js";
+
+interface SubjectGrant {
+  readonly subject: GrantSubject;
+  readonly app: string;
+  readonly role: string;
+}
+
+function userSubjectGrant({ userId, app, role }: Grant): SubjectGrant {
+  return { subject: { kind: "user", id: userId }, app, role };
+}
+
+function grantsOfClient(client: Client): SubjectGrant[] {
+  return client.grants.flatMap(({ app, roles }) =>
+    roles.map((role) => ({
+      subject: { kind: "client", id: client.id },
+      app,
+      role,
+    })),
+  );
+}
 
 export interface PrincipalRolesUser {
   readonly id: string;

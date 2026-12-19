@@ -5,7 +5,6 @@ import {
   type Client,
   type DeclaredApp,
   type DeclaredClient,
-  type SyncStatus,
 } from "../../../src/domain/registry/registry-entity.js";
 import type { RegistryStoreRepo } from "../../../src/domain/registry/registry-store-repo.js";
 
@@ -74,9 +73,6 @@ export function aServiceClient(overrides: Partial<Client> = {}): Client {
 }
 
 export class FakeDeclaredRegistryRepo implements DeclaredRegistryRepo {
-  readonly appStatuses = new Map<string, SyncStatus>();
-  readonly clientStatuses = new Map<string, SyncStatus>();
-
   constructor(
     readonly apps: DeclaredApp[] = [],
     readonly clients: DeclaredClient[] = [],
@@ -88,20 +84,6 @@ export class FakeDeclaredRegistryRepo implements DeclaredRegistryRepo {
 
   listClients(): Promise<DeclaredClient[]> {
     return Promise.resolve([...this.clients]);
-  }
-
-  writeAppStatus(name: string, status: SyncStatus): Promise<void> {
-    if (this.apps.some((app) => app.name === name)) {
-      this.appStatuses.set(name, status);
-    }
-    return Promise.resolve();
-  }
-
-  writeClientStatus(name: string, status: SyncStatus): Promise<void> {
-    if (this.clients.some((client) => client.name === name)) {
-      this.clientStatuses.set(name, status);
-    }
-    return Promise.resolve();
   }
 }
 

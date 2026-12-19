@@ -39,7 +39,6 @@ import { GetDiscoveryMetadataUseCaseImpl } from "./domain/auth-endpoints/use-cas
 import { ListDevicesUseCaseImpl } from "./domain/devices/use-cases/list-devices-use-case.js";
 import { RevokeDeviceUseCaseImpl } from "./domain/devices/use-cases/revoke-device-use-case.js";
 import { VerifyGateRequestUseCaseImpl } from "./domain/gate/use-cases/verify-gate-request-use-case.js";
-import { ListInertGrantsUseCaseImpl } from "./domain/grants/use-cases/list-inert-grants-use-case.js";
 import { GrantRoleUseCaseImpl } from "./domain/grants/use-cases/grant-role-use-case.js";
 import { ListGrantsUseCaseImpl } from "./domain/grants/use-cases/list-grants-use-case.js";
 import { RevokeRoleUseCaseImpl } from "./domain/grants/use-cases/revoke-role-use-case.js";
@@ -154,14 +153,9 @@ export function createDependencies(
     assertCan,
   );
   const revokeRole = new RevokeRoleUseCaseImpl(grantsRepo, assertCan);
-  const listInertGrants = new ListInertGrantsUseCaseImpl(
-    grantsRepo,
-    registryStoreRepo,
-  );
   const syncRegistry = new SyncRegistryUseCaseImpl(
     declaredRegistryRepo,
     registryStoreRepo,
-    listInertGrants,
   );
   const verifyGateRequest = new VerifyGateRequestUseCaseImpl(
     appsRepo,
