@@ -1,6 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { EventEmitter, on } from "node:events";
 import {
   oauthDeviceAuthorization,
   oauthProvider,
@@ -35,7 +34,6 @@ const verificationKeysMaxAgeMs = 5 * 60 * 1000;
 const defaultSystemUserId = "insaeng-system";
 const registryClientReference = "insaeng-registry";
 const requestedClientId = new AsyncLocalStorage<string>();
-const userCreatedEvent = "userCreated";
 
 export interface BetterAuthSourceOptions {
   pool: pg.Pool;
@@ -69,10 +67,7 @@ function principalAccessTokenClaims(principalRoles: PrincipalRolesSource) {
   };
 }
 
-function createBetterAuth(
-  config: BetterAuthSourceOptions,
-  userEvents: EventEmitter,
-) {
+function createBetterAuth(config: BetterAuthSourceOptions) {
   const systemUserId = config.systemUserId ?? defaultSystemUserId;
   const isSystemUser = ({ user }: { user?: { id: string } }) =>
     user?.id === systemUserId;
@@ -105,12 +100,6 @@ function createBetterAuth(
     },
     databaseHooks: {
       user: {
-        create: {
-          after: (user): Promise<void> => {
-            userEvents.emit(userCreatedEvent, user);
-            return Promise.resolve();
-          },
-        },
         update: {
           after: async (user): Promise<void> => {
             if (user.banned !== true) {
@@ -263,7 +252,6 @@ export interface BetterAuthSource {
   ): Promise<BetterAuthUser | null>;
   deleteUserSessions(userId: string): Promise<void>;
   systemSessionHeaders(): Promise<Headers>;
-  createdUsers(signal: AbortSignal): AsyncIterable<BetterAuthUser>;
   listUnrevokedRefreshTokens(userId: string): Promise<BetterAuthRefreshToken[]>;
   findRefreshToken(id: string): Promise<BetterAuthRefreshToken | null>;
   revokeRefreshToken(id: string): Promise<void>;
@@ -321,13 +309,12 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
   static readonly requestedClientId = requestedClientId;
 
   readonly auth: BetterAuth;
-  private readonly userEvents = new EventEmitter();
   private systemSession: Promise<SystemSession> | undefined;
   private verificationKeys = createLocalJWKSet({ keys: [] });
   private verificationKeysFetchedAt = Number.NEGATIVE_INFINITY;
 
   constructor(options: BetterAuthSourceOptions) {
-    this.auth = createBetterAuth(options, this.userEvents);
+    this.auth = createBetterAuth(options);
   }
 
   handler(request: Request): Promise<Response> {
@@ -586,21 +573,6 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
         body: changes,
       }),
     );
-  }
-
-  createdUsers(signal: AbortSignal): AsyncIterable<BetterAuthUser> {
-    const events = on(this.userEvents, userCreatedEvent, { signal });
-    return (async function* () {
-      try {
-        for await (const [user] of events as AsyncIterable<[BetterAuthUser]>) {
-          yield user;
-        }
-      } catch (error) {
-        if (!signal.aborted) {
-          throw error;
-        }
-      }
-    })();
   }
 
   async listRegistryOAuthClients(): Promise<BetterAuthRegistryOAuthClient[]> {

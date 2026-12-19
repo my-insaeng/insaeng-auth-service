@@ -1,6 +1,9 @@
 import type { Logger } from "pino";
 import type { RunRegistrySyncUseCase } from "../../domain/registry/use-cases/run-registry-sync-use-case.js";
-import type { RunningJob } from "./promote-signed-up-admins-job.js";
+
+export interface RunningJob {
+  stop: () => Promise<void>;
+}
 
 export interface RegistrySyncJob {
   start(): RunningJob;

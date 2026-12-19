@@ -481,22 +481,22 @@ describe("main", () => {
     await expect(roleOf("unlisted@example.test")).resolves.toBe("user");
   });
 
-  it("promotes a listed user who signs up after start", async () => {
-    const service = await main({
-      ...env,
-      BOOTSTRAP_ADMIN_EMAILS: "Late@Example.test",
-    });
+  it("promotes a listed user who signs up after start on the next start", async () => {
+    const listedEnv = { ...env, BOOTSTRAP_ADMIN_EMAILS: "Late@Example.test" };
+    const service = await main(listedEnv);
 
     const signedUp = await signUpWithGoogle(
       `http://localhost:${String(service.port)}`,
       "late@example.test",
     );
+    await service.stop();
 
     expect(signedUp.status).toBe(302);
-    await vi.waitFor(async () => {
-      expect(await roleOf("late@example.test")).toBe("admin");
-    });
-    await service.stop();
+    await expect(roleOf("late@example.test")).resolves.toBe("user");
+
+    await (await main(listedEnv)).stop();
+
+    await expect(roleOf("late@example.test")).resolves.toBe("admin");
   });
 
   it("rejects when the config is invalid", async () => {
