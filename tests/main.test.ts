@@ -324,6 +324,7 @@ describe("main", () => {
       });
       expect(metadata).not.toHaveProperty("introspection_endpoint");
       expect(metadata).not.toHaveProperty("end_session_endpoint");
+      expect(metadata).not.toHaveProperty("device_authorization_endpoint");
       await service.stop();
     },
   );
