@@ -1,7 +1,7 @@
 import type {
   MintAccessTokenInput,
   TokenMinterRepo,
-} from "../../domain/tokens/token-minter-repo.js";
+} from "../../domain/gate/token-minter-repo.js";
 import type { BetterAuthSource } from "../sources/better-auth/better-auth-source.js";
 
 export class BetterAuthTokenMinterRepo implements TokenMinterRepo {

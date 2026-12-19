@@ -1,15 +1,15 @@
 import { type OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import { HTTPException } from "hono/http-exception";
-import type { RequestDenialReason } from "../../../domain/authz-decisions/request-decision-entity.js";
+import type { GateDenialReason } from "../../../domain/gate/gate-decision-entity.js";
 import type {
-  VerifyRequestInput,
-  VerifyRequestUseCase,
-} from "../../../domain/authz-decisions/use-cases/verify-request-use-case.js";
+  VerifyGateRequestInput,
+  VerifyGateRequestUseCase,
+} from "../../../domain/gate/use-cases/verify-gate-request-use-case.js";
 import type { HttpRoute } from "../http-server.js";
 import { problemResponseSchema } from "../problem-schema.js";
 import { type VerifyHeaders, VerifyHeadersSchema } from "./verify-schema.js";
 
-const denialDetails: Record<RequestDenialReason, string> = {
+const denialDetails: Record<GateDenialReason, string> = {
   unknown_app: "The requested host is not a registered, enabled app.",
   no_credentials: "The request carries no bearer token or session cookie.",
   invalid_bearer: "The bearer token is not valid for this app.",
@@ -52,7 +52,9 @@ function originalUrl({
   return `${proto}://${host}${uri ?? "/"}`;
 }
 
-function toVerifyRequestInput(headers: VerifyHeaders): VerifyRequestInput {
+function toVerifyGateRequestInput(
+  headers: VerifyHeaders,
+): VerifyGateRequestInput {
   return {
     host: headers["x-forwarded-host"],
     method: headers["x-forwarded-method"],
@@ -66,12 +68,12 @@ function toVerifyRequestInput(headers: VerifyHeaders): VerifyRequestInput {
 }
 
 export class VerifyRoute implements HttpRoute {
-  constructor(private readonly verifyRequest: VerifyRequestUseCase) {}
+  constructor(private readonly verifyGateRequest: VerifyGateRequestUseCase) {}
 
   register(app: OpenAPIHono): void {
     app.openapi(verifyOperation, async (c) => {
-      const decision = await this.verifyRequest.execute(
-        toVerifyRequestInput(c.req.valid("header")),
+      const decision = await this.verifyGateRequest.execute(
+        toVerifyGateRequestInput(c.req.valid("header")),
       );
       switch (decision.outcome) {
         case "pass":

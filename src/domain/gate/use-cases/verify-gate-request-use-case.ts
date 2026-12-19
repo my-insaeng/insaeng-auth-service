@@ -1,4 +1,4 @@
-import type { BearerVerifyRepo } from "../../authz-decisions/bearer-verify-repo.js";
+import type { BearerVerifyRepo } from "../bearer-verify-repo.js";
 import type { PrincipalRolesRepo } from "../../grants/principal-roles-repo.js";
 import {
   type RedirectRule,
@@ -9,7 +9,7 @@ import { appIdentity } from "../../registry/registry-entity.js";
 import { sessionStanding } from "../../sessions/session-entity.js";
 import type { SessionsRepo } from "../../sessions/sessions-repo.js";
 import { accessTokenClaims } from "../../tokens/token-entity.js";
-import type { TokenMinterRepo } from "../../tokens/token-minter-repo.js";
+import type { TokenMinterRepo } from "../token-minter-repo.js";
 import {
   acceptsHtml,
   bearerToken,
