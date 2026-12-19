@@ -470,6 +470,7 @@ describe("AuthEndpointsRoute", () => {
 
 describe("AuthEndpointsRoute access-token roles", () => {
   const db = new PostgresDbSource({ pool });
+  const portlessLoopbackRedirect = "http://127.0.0.1/callback";
   const notes = anApp({
     identity: cli.resource,
     roles: [
@@ -483,23 +484,33 @@ describe("AuthEndpointsRoute access-token roles", () => {
     roles: [{ name: "viewer", description: "Views photos" }],
   });
 
-  async function userTokenOn(userId: string, resource: string) {
-    const client = { ...cli, resource };
+  async function authorizeAndRedeem(
+    userId: string,
+    client: typeof cli,
+  ): Promise<{ location: URL; token: Response }> {
     const { query, verifier } = pkceAuthorization(client);
     const authorize = await getWith(
       `/api/auth/oauth2/authorize?${query.toString()}`,
       await flow.sessionHeaders(userId),
     );
-    const location = new URL(authorize.headers.get("location") ?? "");
-    const response = await post("/api/auth/oauth2/token", {
+    const location = new URL(
+      authorize.headers.get("location") ?? "",
+      flowBaseUrl,
+    );
+    const token = await post("/api/auth/oauth2/token", {
       grant_type: "authorization_code",
       code: location.searchParams.get("code") ?? "",
-      redirect_uri: cli.redirectUri,
-      client_id: cli.clientId,
+      redirect_uri: client.redirectUri,
+      client_id: client.clientId,
       code_verifier: verifier,
-      resource,
+      resource: client.resource,
     });
-    const tokens = (await response.json()) as Record<string, string>;
+    return { location, token };
+  }
+
+  async function userTokenOn(userId: string, resource: string) {
+    const { token } = await authorizeAndRedeem(userId, { ...cli, resource });
+    const tokens = (await token.json()) as Record<string, string>;
     return decodeJwt(tokens.access_token ?? "");
   }
 
@@ -511,7 +522,7 @@ describe("AuthEndpointsRoute access-token roles", () => {
     await registry.upsertClient(
       aClient({
         id: cli.clientId,
-        redirectUris: [cli.redirectUri],
+        redirectUris: [portlessLoopbackRedirect],
         grantTypes: ["authorization_code", "refresh_token"],
         apps: [notes.identity, photos.identity],
       }),
@@ -542,6 +553,29 @@ describe("AuthEndpointsRoute access-token roles", () => {
     });
     expect(onPhotos.aud).toContain(photos.identity);
     expect(onPhotos.roles).toEqual(["viewer"]);
+  });
+
+  it("redeems a code for the CLI on any port of its portless loopback redirect", async () => {
+    const client = { ...cli, redirectUri: "http://127.0.0.1:54321/callback" };
+
+    const { location, token } = await authorizeAndRedeem(
+      await flow.createUser(),
+      client,
+    );
+
+    expect(`${location.origin}${location.pathname}`).toBe(client.redirectUri);
+    expect(location.searchParams.get("code")).toEqual(expect.any(String));
+    expect(token.status).toBe(200);
+  });
+
+  it("refuses a loopback redirect whose path differs from the registered one", async () => {
+    const { location } = await authorizeAndRedeem(await flow.createUser(), {
+      ...cli,
+      redirectUri: "http://127.0.0.1:54321/elsewhere",
+    });
+
+    expect(location.origin).toBe(flowBaseUrl);
+    expect(location.searchParams.get("error")).toBe("invalid_redirect");
   });
 
   it("gives a client-credentials token the client's granted roles", async () => {
