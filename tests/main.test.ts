@@ -5,6 +5,7 @@ import { KubeConfig } from "@kubernetes/client-node";
 import { createRemoteJWKSet, jwtVerify, UnsecuredJWT } from "jose";
 import pg from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { DbSource } from "../src/data/sources/db/db-source.js";
 import { PostgresGrantsRepo } from "../src/data/grants/grants-repo.js";
 import { ProviderRegistryStoreRepo } from "../src/data/registry/registry-store-repo.js";
 import { PostgresBetterAuthSource } from "../src/data/sources/better-auth/better-auth-source.js";
@@ -25,7 +26,6 @@ const env = {
   COOKIE_DOMAIN: "apps.insaeng.test",
   PORT: "0",
   LOG_LEVEL: "silent",
-  REGISTRY_SYNC_INTERVAL_SECONDS: "0",
 };
 
 async function terminateOtherConnections(url: string): Promise<void> {
@@ -142,7 +142,29 @@ async function expectReady(service: { port: number }): Promise<void> {
 const notesHost = "notes.apps.insaeng.test";
 const notesIdentity = `https://${notesHost}`;
 
-async function sessionCookieWithNotesRole(): Promise<string> {
+async function writeRegistry(registry: unknown): Promise<string> {
+  const file = join(
+    await mkdtemp(join(tmpdir(), "registry-")),
+    "registry.json",
+  );
+  await writeFile(file, JSON.stringify(registry));
+  return file;
+}
+
+const declaredNotes = {
+  name: "notes",
+  host: notesHost,
+  displayName: "Notes",
+  roles: [{ name: "reader", description: "Reads notes" }],
+};
+
+function notesRegistry(): Promise<string> {
+  return writeRegistry({ apps: [declaredNotes], clients: [] });
+}
+
+async function withProvider<T>(
+  use: (source: PostgresBetterAuthSource, db: DbSource) => Promise<T>,
+): Promise<T> {
   const pool = new pg.Pool({ connectionString: databaseUrl });
   try {
     const db = new PostgresDbSource({ pool });
@@ -155,13 +177,14 @@ async function sessionCookieWithNotesRole(): Promise<string> {
       cookieDomain: env.COOKIE_DOMAIN,
       principalRoles: new PostgresPrincipalRolesSource(db),
     });
-    await new ProviderRegistryStoreRepo(source, db).upsertApp({
-      identity: notesIdentity,
-      name: "notes",
-      displayName: "Notes",
-      roles: [{ name: "reader", description: "Reads notes" }],
-      enabled: true,
-    });
+    return await use(source, db);
+  } finally {
+    await pool.end();
+  }
+}
+
+function sessionCookieWithNotesRole(): Promise<string> {
+  return withProvider(async (source, db) => {
     const flow = new BetterAuthFlow(source);
     const userId = await flow.createUser();
     await new PostgresGrantsRepo(db).add({
@@ -170,9 +193,7 @@ async function sessionCookieWithNotesRole(): Promise<string> {
       role: "reader",
     });
     return (await flow.sessionHeaders(userId)).get("cookie") ?? "";
-  } finally {
-    await pool.end();
-  }
+  });
 }
 
 describe("main", () => {
@@ -181,7 +202,7 @@ describe("main", () => {
     vi.unstubAllEnvs();
   });
 
-  it("starts with the registry sync off and a kubeconfig without a current context", async () => {
+  it("starts with a kubeconfig without a current context", async () => {
     vi.stubEnv("KUBECONFIG", await kubeConfigWithoutCurrentContext());
     vi.stubEnv("KUBERNETES_SERVICE_HOST", "");
     const loadFromDefault = vi.spyOn(KubeConfig.prototype, "loadFromDefault");
@@ -193,7 +214,7 @@ describe("main", () => {
     expect(loadFromDefault).not.toHaveBeenCalled();
   });
 
-  it("starts with the registry sync off and no kubeconfig", async () => {
+  it("starts with no kubeconfig", async () => {
     await stubNoKubeConfig();
     vi.stubEnv("KUBERNETES_SERVICE_HOST", "");
 
@@ -203,22 +224,44 @@ describe("main", () => {
     await service.stop();
   });
 
-  it("keeps serving when the registry sync is on and the kubeconfig has no current context", async () => {
-    vi.stubEnv("KUBECONFIG", await kubeConfigWithoutCurrentContext());
-    vi.stubEnv("KUBERNETES_SERVICE_HOST", "");
-    const loadFromDefault = vi.spyOn(KubeConfig.prototype, "loadFromDefault");
-
-    const service = await main({
-      ...env,
-      REGISTRY_SYNC_INTERVAL_SECONDS: "3600",
-    });
-
-    await vi.waitFor(() => {
-      expect(loadFromDefault).toHaveBeenCalled();
-    });
-    await expectReady(service);
+  it("syncs the apps in registry.json into the provider before it serves", async () => {
+    const service = await main(env, { registryPath: await notesRegistry() });
     await service.stop();
+
+    const apps = await withProvider((source, db) =>
+      new ProviderRegistryStoreRepo(source, db).listApps(),
+    );
+    expect(apps).toContainEqual({
+      identity: notesIdentity,
+      name: "notes",
+      displayName: "Notes",
+      roles: [{ name: "reader", description: "Reads notes" }],
+      enabled: true,
+    });
   });
+
+  it.each([
+    [
+      "does not match its schema",
+      { apps: [{ name: "notes" }], clients: [] },
+      "does not match its schema",
+    ],
+    [
+      "declares an app twice",
+      { apps: [declaredNotes, declaredNotes], clients: [] },
+      "Declared registry is invalid",
+    ],
+  ])(
+    "refuses to start when registry.json %s",
+    async (_case, registry, message) => {
+      const end = vi.spyOn(pg.Pool.prototype, "end");
+
+      await expect(
+        main(env, { registryPath: await writeRegistry(registry) }),
+      ).rejects.toThrow(message);
+      expect(end).toHaveBeenCalledOnce();
+    },
+  );
 
   it("serves readiness from the database and ends the pool on stop", async () => {
     const end = vi.spyOn(pg.Pool.prototype, "end");
@@ -341,7 +384,7 @@ describe("main", () => {
   });
 
   it("passes a session with a role on a registered app at /verify with a minted at+jwt", async () => {
-    const service = await main(env);
+    const service = await main(env, { registryPath: await notesRegistry() });
     const baseUrl = `http://localhost:${String(service.port)}`;
     const cookie = await sessionCookieWithNotesRole();
 
@@ -369,8 +412,7 @@ describe("main", () => {
   });
 
   it("redirects an HTML request without credentials at /verify to /login", async () => {
-    const service = await main(env);
-    await sessionCookieWithNotesRole();
+    const service = await main(env, { registryPath: await notesRegistry() });
 
     const response = await fetch(
       `http://localhost:${String(service.port)}/verify`,

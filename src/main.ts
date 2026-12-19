@@ -5,9 +5,9 @@ import type { Logger } from "pino";
 import { EnvAppConfig } from "./app/app-config.js";
 import type { AppConfig } from "./app/app-config.js";
 import { NodeHttpRunner } from "./app/http/http-runner.js";
-import type { RunningJob } from "./app/jobs/registry-sync-job.js";
 import { NodePgMigrationSource } from "./data/sources/db/migration-source.js";
 import { createDependencies } from "./dependencies.js";
+import type { DependencyOptions } from "./dependencies.js";
 
 const migrationsDir = fileURLToPath(new URL("../migrations", import.meta.url));
 
@@ -18,11 +18,11 @@ export interface Service {
 
 export async function main(
   env: NodeJS.ProcessEnv = process.env,
+  options: DependencyOptions = {},
 ): Promise<Service> {
   const config: AppConfig = new EnvAppConfig(env);
-  const { logger, app, bootstrapAdmins, registrySyncJob, close } =
-    createDependencies(config);
-  let syncingRegistry: RunningJob | undefined;
+  const { logger, app, bootstrapAdmins, runRegistrySync, close } =
+    createDependencies(config, options);
 
   try {
     await new NodePgMigrationSource({
@@ -34,7 +34,8 @@ export async function main(
       emails: config.bootstrapAdminEmails,
     });
     logger.info({ promoted }, "promoted bootstrap admins");
-    syncingRegistry = registrySyncJob.start();
+    await runRegistrySync.execute();
+    logger.info("synced the registry");
     const server = await new NodeHttpRunner(app, config.port).start();
     logger.info({ port: server.port }, "listening");
 
@@ -42,13 +43,11 @@ export async function main(
       port: server.port,
       stop: async () => {
         await server.stop();
-        await syncingRegistry?.stop();
         await close();
         logger.info("stopped");
       },
     };
   } catch (error) {
-    await syncingRegistry?.stop();
     await close();
     throw error;
   }

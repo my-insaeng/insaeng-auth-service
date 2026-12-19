@@ -12,8 +12,6 @@ import { AdminGrantsRoute } from "./app/http/admin/admin-grants-route.js";
 import { AdminRegistryRoute } from "./app/http/admin/admin-registry-route.js";
 import { AdminUsersRoute } from "./app/http/admin/admin-users-route.js";
 import { HonoHttpServer } from "./app/http/http-server.js";
-import { IntervalRegistrySyncJob } from "./app/jobs/registry-sync-job.js";
-import type { RegistrySyncJob } from "./app/jobs/registry-sync-job.js";
 import type { HttpServer } from "./app/http/http-server.js";
 import { LoginRoute } from "./app/http/login/login-route.js";
 import { SessionAuthenticationMiddleware } from "./app/http/session-authentication-middleware.js";
@@ -25,7 +23,7 @@ import { LocalBearerVerifyRepo } from "./data/authz-decisions/bearer-verify-repo
 import { BetterAuthDevicesRepo } from "./data/devices/devices-repo.js";
 import { PostgresGrantsRepo } from "./data/grants/grants-repo.js";
 import { PostgresPrincipalRolesRepo } from "./data/grants/principal-roles-repo.js";
-import { KubernetesDeclaredRegistryRepo } from "./data/registry/declared-registry-repo.js";
+import { FileDeclaredRegistryRepo } from "./data/registry/file-declared-registry-repo.js";
 import { InMemoryRegistryStatusRepo } from "./data/registry/registry-status-repo.js";
 import { ProviderRegistryStoreRepo } from "./data/registry/registry-store-repo.js";
 import { BetterAuthSessionsRepo } from "./data/sessions/sessions-repo.js";
@@ -35,7 +33,7 @@ import { BetterAuthUsersRepo } from "./data/users/users-repo.js";
 import { PostgresBetterAuthSource } from "./data/sources/better-auth/better-auth-source.js";
 import { PostgresDbSource } from "./data/sources/db/db-source.js";
 import { PostgresPrincipalRolesSource } from "./data/sources/db/principal-roles-source.js";
-import { ClientNodeKubernetesSource } from "./data/sources/kubernetes/kubernetes-source.js";
+import { FsJsonFileSource } from "./data/sources/file/json-file-source.js";
 import { ForwardAuthEndpointUseCaseImpl } from "./domain/auth-endpoints/use-cases/forward-auth-endpoint-use-case.js";
 import { ListAuthEndpointsUseCaseImpl } from "./domain/auth-endpoints/use-cases/list-auth-endpoints-use-case.js";
 import { GetDiscoveryMetadataUseCaseImpl } from "./domain/auth-endpoints/use-cases/get-discovery-metadata-use-case.js";
@@ -49,6 +47,7 @@ import { ListGrantsUseCaseImpl } from "./domain/grants/use-cases/list-grants-use
 import { RevokeRoleUseCaseImpl } from "./domain/grants/use-cases/revoke-role-use-case.js";
 import { ReadRegistryStatusUseCaseImpl } from "./domain/registry/use-cases/read-registry-status-use-case.js";
 import { RunRegistrySyncUseCaseImpl } from "./domain/registry/use-cases/run-registry-sync-use-case.js";
+import type { RunRegistrySyncUseCase } from "./domain/registry/use-cases/run-registry-sync-use-case.js";
 import { SyncRegistryUseCaseImpl } from "./domain/registry/use-cases/sync-registry-use-case.js";
 import { ResolveSessionCallerUseCaseImpl } from "./domain/sessions/use-cases/resolve-session-caller-use-case.js";
 import { StartSignInUseCaseImpl } from "./domain/sign-in/use-cases/start-sign-in-use-case.js";
@@ -59,16 +58,26 @@ import type { BootstrapAdminsUseCase } from "./domain/users/use-cases/bootstrap-
 import { ListUsersUseCaseImpl } from "./domain/users/use-cases/list-users-use-case.js";
 
 const authzDir = fileURLToPath(new URL("../authz", import.meta.url));
+const bundledRegistryPath = fileURLToPath(
+  new URL("../registry.json", import.meta.url),
+);
+
+export interface DependencyOptions {
+  registryPath?: string;
+}
 
 export interface Dependencies {
   logger: Logger;
   app: OpenAPIHono;
   bootstrapAdmins: BootstrapAdminsUseCase;
-  registrySyncJob: RegistrySyncJob;
+  runRegistrySync: RunRegistrySyncUseCase;
   close: () => Promise<void>;
 }
 
-export function createDependencies(config: AppConfig): Dependencies {
+export function createDependencies(
+  config: AppConfig,
+  { registryPath = bundledRegistryPath }: DependencyOptions = {},
+): Dependencies {
   // External
   const logger = pino({ level: config.logLevel });
   const pool = new pg.Pool({
@@ -102,8 +111,9 @@ export function createDependencies(config: AppConfig): Dependencies {
   );
   const registryStoreRepo = new ProviderRegistryStoreRepo(betterAuth, db);
   const registryStatusRepo = new InMemoryRegistryStatusRepo();
-  const declaredRegistryRepo = new KubernetesDeclaredRegistryRepo(
-    new ClientNodeKubernetesSource(),
+  const declaredRegistryRepo = new FileDeclaredRegistryRepo(
+    new FsJsonFileSource(),
+    registryPath,
   );
   const bearerVerifyRepo = new LocalBearerVerifyRepo({
     source: betterAuth,
@@ -206,16 +216,11 @@ export function createDependencies(config: AppConfig): Dependencies {
     ],
   });
 
-  const registrySyncJob = new IntervalRegistrySyncJob(runRegistrySync, {
-    intervalSeconds: config.registrySyncIntervalSeconds,
-    logger,
-  });
-
   return {
     logger,
     app: server.app,
     bootstrapAdmins,
-    registrySyncJob,
+    runRegistrySync,
     close: () => pool.end(),
   };
 }
