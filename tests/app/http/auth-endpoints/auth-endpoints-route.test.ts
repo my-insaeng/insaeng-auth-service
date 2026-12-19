@@ -24,6 +24,7 @@ import { PostgresDbSource } from "../../../../src/data/sources/db/db-source.js";
 import { BetterAuthUsersRepo } from "../../../../src/data/users/users-repo.js";
 import { PostgresBetterAuthSource } from "../../../../src/data/sources/better-auth/better-auth-source.js";
 import { ForwardAuthEndpointUseCaseImpl } from "../../../../src/domain/auth-endpoints/use-cases/forward-auth-endpoint-use-case.js";
+import { ListAuthEndpointsUseCaseImpl } from "../../../../src/domain/auth-endpoints/use-cases/list-auth-endpoints-use-case.js";
 import {
   BetterAuthFlow,
   flowBaseUrl,
@@ -62,12 +63,14 @@ class SignedInAuthentication implements HttpAuthentication {
   }
 }
 
+const authEndpointsRepo = new BetterAuthEndpointsRepo(source);
 const app = new HonoHttpServer({
   logger: pino({ level: "silent" }),
   authentication: new SignedInAuthentication(),
   publicRoutes: [
     new AuthEndpointsRoute(
-      new ForwardAuthEndpointUseCaseImpl(new BetterAuthEndpointsRepo(source)),
+      new ListAuthEndpointsUseCaseImpl(authEndpointsRepo),
+      new ForwardAuthEndpointUseCaseImpl(authEndpointsRepo),
     ),
   ],
 }).app;

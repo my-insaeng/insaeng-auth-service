@@ -37,6 +37,7 @@ import { PostgresDbSource } from "./data/sources/db/db-source.js";
 import { PostgresPrincipalRolesSource } from "./data/sources/db/principal-roles-source.js";
 import { ClientNodeKubernetesSource } from "./data/sources/kubernetes/kubernetes-source.js";
 import { ForwardAuthEndpointUseCaseImpl } from "./domain/auth-endpoints/use-cases/forward-auth-endpoint-use-case.js";
+import { ListAuthEndpointsUseCaseImpl } from "./domain/auth-endpoints/use-cases/list-auth-endpoints-use-case.js";
 import { GetDiscoveryMetadataUseCaseImpl } from "./domain/auth-endpoints/use-cases/get-discovery-metadata-use-case.js";
 import { DecideAuthzUseCaseImpl } from "./domain/authz-decisions/use-cases/decide-authz-use-case.js";
 import { VerifyRequestUseCaseImpl } from "./domain/authz-decisions/use-cases/verify-request-use-case.js";
@@ -131,6 +132,7 @@ export function createDependencies(config: AppConfig): Dependencies {
   const banUser = new BanUserUseCaseImpl(usersRepo, assertCan);
   const listDevices = new ListDevicesUseCaseImpl(devicesRepo, assertCan);
   const revokeDevice = new RevokeDeviceUseCaseImpl(devicesRepo, assertCan);
+  const listAuthEndpoints = new ListAuthEndpointsUseCaseImpl(authEndpointsRepo);
   const forwardAuthEndpoint = new ForwardAuthEndpointUseCaseImpl(
     authEndpointsRepo,
   );
@@ -192,7 +194,7 @@ export function createDependencies(config: AppConfig): Dependencies {
       new HealthRoute(() => db.ping()),
       new SignInRoute(startSignIn),
       new LoginRoute(startSignIn),
-      new AuthEndpointsRoute(forwardAuthEndpoint),
+      new AuthEndpointsRoute(listAuthEndpoints, forwardAuthEndpoint),
       new VerifyRoute(verifyRequest),
       new WellKnownRoute(getDiscoveryMetadata),
     ],

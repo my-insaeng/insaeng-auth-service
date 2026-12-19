@@ -14,6 +14,7 @@ import { LoginRoute } from "../../../../src/app/http/login/login-route.js";
 import { BetterAuthEndpointsRepo } from "../../../../src/data/auth-endpoints/auth-endpoints-repo.js";
 import { BetterAuthSignInRepo } from "../../../../src/data/sign-in/sign-in-repo.js";
 import { ForwardAuthEndpointUseCaseImpl } from "../../../../src/domain/auth-endpoints/use-cases/forward-auth-endpoint-use-case.js";
+import { ListAuthEndpointsUseCaseImpl } from "../../../../src/domain/auth-endpoints/use-cases/list-auth-endpoints-use-case.js";
 import type { SignInRedirect } from "../../../../src/domain/sign-in/sign-in-entity.js";
 import {
   type StartSignInInput,
@@ -152,6 +153,7 @@ describe("LoginRoute with better-auth", () => {
           }),
         ),
         new AuthEndpointsRoute(
+          new ListAuthEndpointsUseCaseImpl(new BetterAuthEndpointsRepo(source)),
           new ForwardAuthEndpointUseCaseImpl(
             new BetterAuthEndpointsRepo(source),
           ),

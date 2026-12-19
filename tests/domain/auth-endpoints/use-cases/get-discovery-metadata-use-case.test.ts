@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type {
+  AuthEndpoint,
   DiscoveryDocument,
   DiscoveryMetadata,
 } from "../../../../src/domain/auth-endpoints/auth-endpoint-entity.js";
@@ -12,6 +13,10 @@ class StubAuthEndpointsRepo implements AuthEndpointsRepo {
   readonly requested: [DiscoveryDocument, Request][] = [];
 
   constructor(private readonly metadata: DiscoveryMetadata) {}
+
+  endpoints(): readonly AuthEndpoint[] {
+    return [];
+  }
 
   forward(): Promise<Response> {
     return Promise.reject(new Error("not forwarded in these tests"));
