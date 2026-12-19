@@ -6,7 +6,6 @@ import pino from "pino";
 import type { Logger } from "pino";
 import type { AppConfig } from "./app/app-config.js";
 import { AuthEndpointsRoute } from "./app/http/auth-endpoints/auth-endpoints-route.js";
-import { DevicesRoute } from "./app/http/devices/devices-route.js";
 import { HealthRoute } from "./app/http/health/health-route.js";
 import { AdminGrantsRoute } from "./app/http/admin/admin-grants-route.js";
 import { AdminRegistryRoute } from "./app/http/admin/admin-registry-route.js";
@@ -24,7 +23,6 @@ import { VerifyRoute } from "./app/http/verify/verify-route.js";
 import { WellKnownRoute } from "./app/http/well-known/well-known-route.js";
 import { BetterAuthEndpointsRepo } from "./data/auth-endpoints/auth-endpoints-repo.js";
 import { LocalBearerVerifyRepo } from "./data/authz-decisions/bearer-verify-repo.js";
-import { BetterAuthDevicesRepo } from "./data/devices/devices-repo.js";
 import { PostgresGrantsRepo } from "./data/grants/grants-repo.js";
 import { PostgresPrincipalRolesRepo } from "./data/grants/principal-roles-repo.js";
 import { KubernetesDeclaredRegistryRepo } from "./data/registry/declared-registry-repo.js";
@@ -42,8 +40,6 @@ import { ForwardAuthEndpointUseCaseImpl } from "./domain/auth-endpoints/use-case
 import { GetDiscoveryMetadataUseCaseImpl } from "./domain/auth-endpoints/use-cases/get-discovery-metadata-use-case.js";
 import { DecideAuthzUseCaseImpl } from "./domain/authz-decisions/use-cases/decide-authz-use-case.js";
 import { VerifyRequestUseCaseImpl } from "./domain/authz-decisions/use-cases/verify-request-use-case.js";
-import { ListDevicesUseCaseImpl } from "./domain/devices/use-cases/list-devices-use-case.js";
-import { RevokeDeviceUseCaseImpl } from "./domain/devices/use-cases/revoke-device-use-case.js";
 import { ListInertGrantsUseCaseImpl } from "./domain/grants/use-cases/list-inert-grants-use-case.js";
 import { GrantRoleUseCaseImpl } from "./domain/grants/use-cases/grant-role-use-case.js";
 import { ListGrantsUseCaseImpl } from "./domain/grants/use-cases/list-grants-use-case.js";
@@ -97,7 +93,6 @@ export function createDependencies(config: AppConfig): Dependencies {
   const signInRepo = new BetterAuthSignInRepo(betterAuth);
   const usersRepo = new BetterAuthUsersRepo(betterAuth);
   const sessionsRepo = new BetterAuthSessionsRepo(betterAuth);
-  const devicesRepo = new BetterAuthDevicesRepo(betterAuth);
   const authEndpointsRepo = new BetterAuthEndpointsRepo(betterAuth);
   const grantsRepo = new PostgresGrantsRepo(db);
   const principalRolesRepo = new PostgresPrincipalRolesRepo(
@@ -137,8 +132,6 @@ export function createDependencies(config: AppConfig): Dependencies {
   );
   const listUsers = new ListUsersUseCaseImpl(usersRepo, assertCan);
   const banUser = new BanUserUseCaseImpl(usersRepo, assertCan);
-  const listDevices = new ListDevicesUseCaseImpl(devicesRepo, assertCan);
-  const revokeDevice = new RevokeDeviceUseCaseImpl(devicesRepo, assertCan);
   const forwardAuthEndpoint = new ForwardAuthEndpointUseCaseImpl(
     authEndpointsRepo,
   );
@@ -208,7 +201,6 @@ export function createDependencies(config: AppConfig): Dependencies {
       new AdminUsersRoute(listUsers, banUser),
       new AdminRegistryRoute(readRegistryStatus),
       new AdminGrantsRoute(listGrants, grantRole, revokeRole),
-      new DevicesRoute(listDevices, revokeDevice),
     ],
   });
 

@@ -4,9 +4,6 @@ entity Client in [Role];
 entity UserDirectory;
 entity GrantLedger;
 entity AppRegistry;
-entity Device {
-  owner: User,
-};
 
 action "users:list", "users:ban" appliesTo {
   principal: User,
@@ -21,9 +18,4 @@ action "grants:read", "grants:write" appliesTo {
 action "registry:read" appliesTo {
   principal: User,
   resource: AppRegistry,
-};
-
-action "devices:read", "devices:revoke" appliesTo {
-  principal: User,
-  resource: Device,
 };

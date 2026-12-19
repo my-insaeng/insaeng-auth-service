@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import { validatePublicClientJwks } from "@better-auth/oauth-provider/internal";
 import type { AuthContext, BetterAuthPlugin } from "better-auth";
@@ -30,56 +30,6 @@ const accessTokenClaimsSchema = z.object({
 });
 
 export type SignedAccessTokenClaims = z.infer<typeof accessTokenClaimsSchema>;
-
-const refreshTokenPaths = new Set(["/oauth2/token", "/oauth2/revoke"]);
-
-const presentedTokenSchema = z.object({
-  refresh_token: z.string().optional(),
-  token: z.string().optional(),
-});
-
-interface StoredRefreshToken {
-  id: string;
-  clientId: string;
-  userId: string;
-  authorizationCodeId?: string | null;
-  revoked?: Date | null;
-  rotationReplayExpiresAt?: Date | null;
-}
-
-function storedTokenValue(token: string): string {
-  return createHash("sha256").update(token).digest("base64url");
-}
-
-function isReplayOutsideReuseWindow(token: StoredRefreshToken): boolean {
-  return (
-    token.revoked != null &&
-    token.authorizationCodeId != null &&
-    (token.rotationReplayExpiresAt == null ||
-      token.rotationReplayExpiresAt < new Date())
-  );
-}
-
-function refreshChainMembers(token: StoredRefreshToken) {
-  if (token.authorizationCodeId == null) {
-    return [{ field: "id", value: token.id }];
-  }
-  return [
-    { field: "clientId", value: token.clientId },
-    { field: "userId", value: token.userId },
-    { field: "authorizationCodeId", value: token.authorizationCodeId },
-  ];
-}
-
-async function endRefreshChain(
-  context: AuthContext,
-  token: StoredRefreshToken,
-): Promise<void> {
-  await context.adapter.deleteMany({
-    model: "oauthRefreshToken",
-    where: refreshChainMembers(token),
-  });
-}
 
 export interface InsaengPluginOptions {
   systemUserId: string;
@@ -205,26 +155,6 @@ export class InsaengPluginSource implements BetterAuthPlugin {
           throw ctx.redirect(refusal.toString());
         }),
       },
-      {
-        matcher: (ctx: { path?: string }) =>
-          refreshTokenPaths.has(ctx.path ?? ""),
-        handler: createAuthMiddleware(async (ctx) => {
-          const presented = presentedTokenSchema.safeParse(ctx.body);
-          const token = presented.success
-            ? (presented.data.refresh_token ?? presented.data.token)
-            : undefined;
-          if (token === undefined) {
-            return;
-          }
-          const stored = await ctx.context.adapter.findOne<StoredRefreshToken>({
-            model: "oauthRefreshToken",
-            where: [{ field: "token", value: storedTokenValue(token) }],
-          });
-          if (stored !== null && isReplayOutsideReuseWindow(stored)) {
-            await endRefreshChain(ctx.context, stored);
-          }
-        }),
-      },
     ],
   };
 
@@ -284,24 +214,6 @@ export class InsaengPluginSource implements BetterAuthPlugin {
           throw new APIError("NOT_FOUND", { error: "invalid_client" });
         }
         return ctx.json({ clientId: ctx.body.clientId });
-      },
-    ),
-    insaengEndRefreshChain: createAuthEndpoint(
-      "/insaeng/end-refresh-chain",
-      {
-        method: "POST",
-        body: z.object({ id: z.string() }),
-        metadata: { SERVER_ONLY: true },
-      },
-      async (ctx) => {
-        const stored = await ctx.context.adapter.findOne<StoredRefreshToken>({
-          model: "oauthRefreshToken",
-          where: [{ field: "id", value: ctx.body.id }],
-        });
-        if (stored !== null) {
-          await endRefreshChain(ctx.context, stored);
-        }
-        return ctx.json({ id: ctx.body.id });
       },
     ),
     insaengSignAccessToken: createAuthEndpoint(

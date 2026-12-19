@@ -1,11 +1,5 @@
 export type Action =
-  | "devices:read"
-  | "devices:revoke"
-  | "grants:read"
-  | "grants:write"
-  | "registry:read"
-  | "users:ban"
-  | "users:list";
+  "grants:read" | "grants:write" | "registry:read" | "users:ban" | "users:list";
 
 export interface EntityUid<Type extends string> {
   type: Type;
@@ -42,26 +36,6 @@ export function clientResource(id?: string): ClientResource {
   return {
     type: "Client",
     ...(id === undefined ? {} : { id }),
-  };
-}
-
-export interface Device {
-  owner: EntityUid<"User">;
-}
-
-export type DeviceResource = {
-  type: "Device";
-  id?: string;
-} & Pick<Device, keyof Device>;
-
-export function deviceResource(
-  attributes: Device,
-  id?: string,
-): DeviceResource {
-  return {
-    type: "Device",
-    ...(id === undefined ? {} : { id }),
-    ...attributes,
   };
 }
 
