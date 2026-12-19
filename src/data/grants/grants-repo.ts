@@ -4,8 +4,7 @@ import type { GrantsRepo } from "../../domain/grants/grants-repo.js";
 import type { DbSource } from "../sources/db/db-source.js";
 
 const grantRow = z.object({
-  subject_kind: z.enum(["user", "client"]),
-  subject_id: z.string(),
+  user_id: z.string(),
   app_identity: z.string(),
   role: z.string(),
 });
@@ -14,19 +13,19 @@ type GrantRow = z.infer<typeof grantRow>;
 
 const noRows = z.never();
 
-const selectGrants = `SELECT subject_kind, subject_id, app_identity, role FROM "grant"`;
-const grantOrder = `ORDER BY subject_kind, subject_id, app_identity, role`;
+const selectGrants = `SELECT user_id, app_identity, role FROM "grant"`;
+const grantOrder = `ORDER BY user_id, app_identity, role`;
 
 function toGrant(row: GrantRow): Grant {
   return {
-    userId: row.subject_id,
+    userId: row.user_id,
     app: row.app_identity,
     role: row.role,
   };
 }
 
 function grantKey(grant: Grant): string[] {
-  return ["user", grant.userId, grant.app, grant.role];
+  return [grant.userId, grant.app, grant.role];
 }
 
 export class PostgresGrantsRepo implements GrantsRepo {
@@ -44,8 +43,8 @@ export class PostgresGrantsRepo implements GrantsRepo {
 
   async add(grant: Grant): Promise<void> {
     await this.db.query(
-      `INSERT INTO "grant" (subject_kind, subject_id, app_identity, role)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO "grant" (user_id, app_identity, role)
+       VALUES ($1, $2, $3)
        ON CONFLICT DO NOTHING`,
       grantKey(grant),
       noRows,
@@ -55,10 +54,9 @@ export class PostgresGrantsRepo implements GrantsRepo {
   async remove(grant: Grant): Promise<void> {
     await this.db.query(
       `DELETE FROM "grant"
-       WHERE subject_kind = $1
-         AND subject_id = $2
-         AND app_identity = $3
-         AND role = $4`,
+       WHERE user_id = $1
+         AND app_identity = $2
+         AND role = $3`,
       grantKey(grant),
       noRows,
     );

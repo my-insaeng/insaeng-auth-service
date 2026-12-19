@@ -30,17 +30,24 @@ afterAll(() => pool.end());
 const db = new PostgresDbSource({ pool });
 const repo = new PostgresGrantsRepo(db);
 
-async function emptyGrants(): Promise<void> {
-  await db.query('TRUNCATE "grant"', [], z.never());
+async function seedUsers(): Promise<void> {
+  await db.query('TRUNCATE "user" CASCADE', [], z.never());
+  await db.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified")
+     VALUES ('alice', 'Alice', 'alice@example.com', true),
+            ('bob', 'Bob', 'bob@example.com', true)`,
+    [],
+    z.never(),
+  );
 }
 
 describeGrantsRepoContract("PostgresGrantsRepo", async () => {
-  await emptyGrants();
+  await seedUsers();
   return repo;
 });
 
 describe("PostgresGrantsRepo", () => {
-  beforeEach(emptyGrants);
+  beforeEach(seedUsers);
 
   it("lists grants by user, app and role", async () => {
     const aliceReadsNotes = aUserGrant();
@@ -62,14 +69,21 @@ describe("PostgresGrantsRepo", () => {
     ]);
   });
 
-  it("rejects a subject kind other than user or client", async () => {
+  it("deletes a user's grants with the user", async () => {
+    await repo.add(aUserGrant());
+    await repo.add(aUserGrant({ role: "writer" }));
+    await repo.add(aUserGrant({ userId: "bob" }));
+
+    await db.query(`DELETE FROM "user" WHERE id = 'alice'`, [], z.never());
+
+    await expect(repo.listAll()).resolves.toEqual([
+      aUserGrant({ userId: "bob" }),
+    ]);
+  });
+
+  it("refuses a grant for a user that does not exist", async () => {
     await expect(
-      db.query(
-        `INSERT INTO "grant" (subject_kind, subject_id, app_identity, role)
-         VALUES ('service', 'alice', 'https://notes.apps.jaewonyang.com', 'reader')`,
-        [],
-        z.never(),
-      ),
-    ).rejects.toThrow(/grant_subject_kind_check/);
+      repo.add(aUserGrant({ userId: "ghost-user" })),
+    ).rejects.toThrow(/grant_user_id_fkey/);
   });
 });

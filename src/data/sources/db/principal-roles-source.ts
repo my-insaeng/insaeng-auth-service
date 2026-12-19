@@ -22,7 +22,7 @@ export interface PrincipalRolesSource {
 const userGrants = `
   SELECT app_identity AS app, role
   FROM "grant"
-  WHERE subject_kind = 'user' AND subject_id = $1`;
+  WHERE user_id = $1`;
 
 const clientGrants = `
   SELECT client_grant ->> 'app' AS app, role
