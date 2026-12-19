@@ -49,14 +49,8 @@ const clientResourceSchema = z
       type: z.enum(["public", "service"]),
       redirectUris: z.array(z.string().min(1).max(2048)).max(32).default([]),
       grantTypes: z
-        .array(
-          z.enum([
-            "authorization_code",
-            "refresh_token",
-            "urn:ietf:params:oauth:grant-type:device_code",
-          ]),
-        )
-        .max(3)
+        .array(z.enum(["authorization_code", "refresh_token"]))
+        .max(2)
         .default([]),
       apps: z.array(z.string().min(1).max(253)).max(64).default([]),
       jwks: z

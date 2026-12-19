@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { ClientChangeRefused } from "../../../src/domain/registry/registry-entity.js";
 import type { RegistryStoreRepo } from "../../../src/domain/registry/registry-store-repo.js";
-import { aClient, anApp } from "./fake-repos.js";
+import { aClient, anApp, aServiceClient } from "./fake-repos.js";
 
 export function describeRegistryStoreRepoContract(
   name: string,
@@ -21,9 +21,7 @@ export function describeRegistryStoreRepoContract(
 
     it("lists upserted apps and clients", async () => {
       const app = anApp();
-      const client = aClient({
-        type: "service",
-        jwks: [{ kty: "OKP", kid: "key-1", crv: "Ed25519", x: "abc" }],
+      const client = aServiceClient({
         grants: [{ app: app.identity, roles: ["reader"] }],
       });
 

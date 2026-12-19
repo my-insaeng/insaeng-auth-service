@@ -2,7 +2,6 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { EventEmitter, on } from "node:events";
 import {
-  oauthDeviceAuthorization,
   oauthProvider,
   oauthProviderAuthServerMetadata,
   oauthProviderOpenIdConfigMetadata,
@@ -148,7 +147,6 @@ function createBetterAuth(
           "authorization_code",
           "refresh_token",
           "client_credentials",
-          "urn:ietf:params:oauth:grant-type:device_code",
         ],
         accessTokenExpiresIn: accessTokenSeconds,
         m2mAccessTokenExpiresIn: accessTokenSeconds,
@@ -165,7 +163,6 @@ function createBetterAuth(
           },
         ],
       }),
-      oauthDeviceAuthorization(),
       new InsaengPluginSource({ systemUserId, issuer: config.baseUrl }),
     ],
   });

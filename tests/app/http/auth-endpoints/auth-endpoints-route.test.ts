@@ -47,8 +47,6 @@ const cli = {
   resource: "https://notes.apps.example.test",
 };
 const service = { clientId: "notes-service", kid: "notes-1" };
-const deviceClientId = "insaeng-device";
-const deviceCodeGrant = "urn:ietf:params:oauth:grant-type:device_code";
 const { privateKey, publicKey } = await generateKeyPair("EdDSA", {
   crv: "Ed25519",
   extractable: true,
@@ -103,72 +101,6 @@ async function registerServiceClient(): Promise<void> {
   );
 }
 
-async function registerDeviceClient(): Promise<void> {
-  const headers = await flow.sessionHeaders(
-    PostgresBetterAuthSource.defaultSystemUserId,
-  );
-  await PostgresBetterAuthSource.requestedClientId.run(deviceClientId, () =>
-    source.auth.api.adminCreateOAuthClient({
-      headers,
-      body: {
-        application_type: "native",
-        token_endpoint_auth_method: "none",
-        grant_types: [deviceCodeGrant, "refresh_token"],
-        scope: "openid offline_access",
-        skip_consent: true,
-        resources: [cli.resource],
-      },
-    }),
-  );
-}
-
-async function deviceCodeMintedByTheProvider(): Promise<
-  Record<string, string>
-> {
-  const response = await source.handler(
-    new Request(`${flowBaseUrl}/api/auth/device/code`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/x-www-form-urlencoded",
-        origin: flowBaseUrl,
-      },
-      body: new URLSearchParams({
-        client_id: deviceClientId,
-        scope: "openid offline_access",
-        resource: cli.resource,
-      }),
-    }),
-  );
-  return (await response.json()) as Record<string, string>;
-}
-
-async function decideDevice(
-  decision: "approve" | "deny",
-  userCode: string,
-): Promise<{ claimed: Response; decided: Response }> {
-  const headers = await flow.sessionHeaders(await flow.createUser());
-  const query = new URLSearchParams({ user_code: userCode });
-  const claimed = await app.request(
-    `${flowBaseUrl}/api/auth/device?${query.toString()}`,
-    { headers },
-  );
-  headers.set("content-type", "application/json");
-  const decided = await app.request(
-    `${flowBaseUrl}/api/auth/device/${decision}`,
-    { method: "POST", headers, body: JSON.stringify({ userCode }) },
-  );
-  return { claimed, decided };
-}
-
-function pollDeviceToken(deviceCode: string): Promise<Response> {
-  return post("/api/auth/oauth2/token", {
-    grant_type: deviceCodeGrant,
-    device_code: deviceCode,
-    client_id: deviceClientId,
-    resource: cli.resource,
-  });
-}
-
 function clientAssertion(): Promise<string> {
   return new SignJWT()
     .setProtectedHeader({ alg: "EdDSA", kid: service.kid })
@@ -211,7 +143,6 @@ function refresh(refreshToken: string): Promise<Response> {
 beforeAll(async () => {
   await flow.registerPublicClient(cli, "insaeng CLI");
   await registerServiceClient();
-  await registerDeviceClient();
 });
 
 describe("AuthEndpointsRoute", () => {
@@ -287,7 +218,7 @@ describe("AuthEndpointsRoute", () => {
 
   it("refuses to start the device flow", async () => {
     const response = await post("/api/auth/device/code", {
-      client_id: deviceClientId,
+      client_id: cli.clientId,
       scope: "openid offline_access",
       resource: cli.resource,
     });
@@ -295,25 +226,19 @@ describe("AuthEndpointsRoute", () => {
     expect(response.status).toBe(404);
   });
 
-  it.each(["approve", "deny"] as const)(
-    "refuses to %s a device, so its device code never issues tokens",
-    async (decision) => {
-      const deviceCode = await deviceCodeMintedByTheProvider();
+  it("refuses the device-code grant at the token endpoint", async () => {
+    const response = await post("/api/auth/oauth2/token", {
+      grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+      device_code: "any-device-code",
+      client_id: cli.clientId,
+      resource: cli.resource,
+    });
 
-      const { claimed, decided } = await decideDevice(
-        decision,
-        deviceCode.user_code ?? "",
-      );
-      const response = await pollDeviceToken(deviceCode.device_code ?? "");
-
-      expect(claimed.status).toBe(404);
-      expect(decided.status).toBe(404);
-      expect(response.status).toBe(400);
-      await expect(response.json()).resolves.toMatchObject({
-        error: "authorization_pending",
-      });
-    },
-  );
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+      error: "unsupported_grant_type",
+    });
+  });
 
   it("redirects an authorize request without a session to /login with the provider's signed query", async () => {
     const query = new URLSearchParams({

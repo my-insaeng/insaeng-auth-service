@@ -1,9 +1,6 @@
 export type ClientType = "public" | "service";
 
-export type GrantType =
-  | "authorization_code"
-  | "refresh_token"
-  | "urn:ietf:params:oauth:grant-type:device_code";
+export type GrantType = "authorization_code" | "refresh_token";
 
 export interface AppRole {
   readonly name: string;

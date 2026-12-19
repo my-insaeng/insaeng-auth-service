@@ -76,11 +76,7 @@ const serviceAuthMethod = "private_key_jwt";
 const publicScopes = "openid profile email offline_access";
 const serviceScope = "service";
 
-const grantTypeSchema = z.enum([
-  "authorization_code",
-  "refresh_token",
-  "urn:ietf:params:oauth:grant-type:device_code",
-]);
+const grantTypeSchema = z.enum(["authorization_code", "refresh_token"]);
 
 const stringList = z.array(z.string()).catch([]);
 

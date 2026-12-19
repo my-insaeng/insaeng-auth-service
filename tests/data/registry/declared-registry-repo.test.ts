@@ -124,14 +124,13 @@ describe("KubernetesDeclaredRegistryRepo", () => {
   it("lists public and service clients with omitted lists empty", async () => {
     const key = { kty: "OKP", crv: "Ed25519", x: "abc", kid: "k1" };
     const grants = [{ app: "notes", roles: ["reader"] }];
-    const deviceCode = "urn:ietf:params:oauth:grant-type:device_code";
     const source = new FakeKubernetesSource(
       [],
       [
         aResource("cli", {
           type: "public",
           apps: ["notes"],
-          grantTypes: [deviceCode],
+          grantTypes: ["authorization_code"],
         }),
         aResource("backup", { type: "service", jwks: { keys: [key] }, grants }),
       ],
@@ -144,7 +143,7 @@ describe("KubernetesDeclaredRegistryRepo", () => {
         name: "cli",
         type: "public",
         redirectUris: [],
-        grantTypes: [deviceCode],
+        grantTypes: ["authorization_code"],
         apps: ["notes"],
         jwks: [],
         grants: [],

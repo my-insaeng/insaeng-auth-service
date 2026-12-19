@@ -27,8 +27,8 @@ export function aDeclaredClient(
   return {
     name: "insaeng-cli",
     type: "public",
-    redirectUris: [],
-    grantTypes: ["urn:ietf:params:oauth:grant-type:device_code"],
+    redirectUris: ["http://127.0.0.1:8765/callback"],
+    grantTypes: ["authorization_code"],
     apps: ["notes"],
     jwks: [],
     grants: [],
@@ -51,8 +51,8 @@ export function aClient(overrides: Partial<Client> = {}): Client {
   return {
     id: "insaeng-cli",
     type: "public",
-    redirectUris: [],
-    grantTypes: ["urn:ietf:params:oauth:grant-type:device_code"],
+    redirectUris: ["http://127.0.0.1:8765/callback"],
+    grantTypes: ["authorization_code"],
     apps: ["https://notes.apps.jaewonyang.com"],
     jwks: [],
     grants: [],
@@ -65,6 +65,7 @@ export function aServiceClient(overrides: Partial<Client> = {}): Client {
   return aClient({
     id: "notes-service",
     type: "service",
+    redirectUris: [],
     grantTypes: [],
     apps: [],
     jwks: [{ kty: "OKP", kid: "key-1", crv: "Ed25519", x: "abc" }],
