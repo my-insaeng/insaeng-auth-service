@@ -121,7 +121,7 @@ export function describePrincipalRolesRepoContract(
         }),
       ).resolves.toBeUndefined();
       await expect(
-        rolesFor(aliceSubject, notes.identity, { users: [] }),
+        rolesFor(aliceSubject, notes.identity, { users: [], grants: [] }),
       ).resolves.toBeUndefined();
     });
 
