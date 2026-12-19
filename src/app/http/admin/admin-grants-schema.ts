@@ -32,21 +32,6 @@ const appQuery = z
   .min(1)
   .openapi({ param: { name: "app", in: "query" }, example: "home" });
 
-export const ListGrantsQuerySchema = z
-  .object({
-    app: appQuery.optional(),
-    subjectKind: subjectKindQuery.optional(),
-    subjectId: subjectIdQuery.optional(),
-  })
-  .refine(
-    ({ subjectKind, subjectId }) =>
-      (subjectKind === undefined) === (subjectId === undefined),
-    {
-      error: "subjectKind and subjectId go together",
-      path: ["subjectId"],
-    },
-  );
-
 export const RevokeGrantQuerySchema = z.object({
   subjectKind: subjectKindQuery,
   subjectId: subjectIdQuery,

@@ -107,33 +107,6 @@ describe("AdminGrantsRoute", () => {
     expect(listGrants.inputs).toEqual([{ caller: admin }]);
   });
 
-  it("passes the app and subject filters to the use case", async () => {
-    const { app, listGrants } = buildApp();
-
-    const response = await app.request(
-      "/api/admin/grants?app=home&subjectKind=client&subjectId=backup",
-      asAdmin,
-    );
-
-    expect(response.status).toBe(200);
-    expect(listGrants.inputs).toEqual([
-      { caller: admin, app: "home", subject: { kind: "client", id: "backup" } },
-    ]);
-  });
-
-  it("answers a subject filter without an id with a 400 problem", async () => {
-    const { app, listGrants } = buildApp();
-
-    const response = await app.request(
-      "/api/admin/grants?subjectKind=user",
-      asAdmin,
-    );
-
-    expect(response.status).toBe(400);
-    expect(response.headers.get("content-type")).toBe(problemContentType);
-    expect(listGrants.inputs).toEqual([]);
-  });
-
   it("answers a caller without a session with a 401 problem", async () => {
     const { app, listGrants } = buildApp();
 

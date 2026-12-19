@@ -13,7 +13,6 @@ import {
 const ada: Principal = { kind: "user", id: "ada", roles: ["admin"] };
 const bob: Principal = { kind: "user", id: "bob", roles: [] };
 const todo = "https://todo.apps.jaewonyang.com";
-const alice = { kind: "user", id: "alice" } as const;
 const aliceNotes = aUserGrant();
 const aliceTodo = aUserGrant({ app: todo, role: "owner" });
 const carolTodo = aUserGrant({
@@ -33,21 +32,14 @@ function buildListGrants() {
 }
 
 describe("ListGrantsUseCaseImpl", () => {
-  it.each([
-    ["every grant", {}, [aliceNotes, aliceTodo, carolTodo]],
-    ["an app's grants", { app: todo }, [aliceTodo, carolTodo]],
-    ["a subject's grants", { subject: alice }, [aliceNotes, aliceTodo]],
-    [
-      "a subject's grants on an app",
-      { app: todo, subject: alice },
-      [aliceTodo],
-    ],
-  ])("lists %s for an admin", async (_, filter, expected) => {
+  it("lists every grant for an admin", async () => {
     const listGrants = buildListGrants();
 
-    await expect(
-      listGrants.execute({ ...filter, caller: ada }),
-    ).resolves.toEqual(expected);
+    await expect(listGrants.execute({ caller: ada })).resolves.toEqual([
+      aliceNotes,
+      aliceTodo,
+      carolTodo,
+    ]);
   });
 
   it("forbids a non-admin", async () => {

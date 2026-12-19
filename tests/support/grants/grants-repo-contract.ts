@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { GrantsRepo } from "../../../src/domain/grants/grants-repo.js";
 import { aUserGrant } from "./fake-repo.js";
 
-const notes = "https://notes.apps.jaewonyang.com";
 const photos = "https://photos.apps.jaewonyang.com";
 
 export function describeGrantsRepoContract(
@@ -26,10 +25,6 @@ export function describeGrantsRepoContract(
 
     it("lists nothing when empty", async () => {
       await expect(repo.listAll()).resolves.toEqual([]);
-      await expect(
-        repo.listBySubject(aliceReadsNotes.subject),
-      ).resolves.toEqual([]);
-      await expect(repo.listByApp(notes)).resolves.toEqual([]);
     });
 
     it("lists every added grant", async () => {
@@ -46,39 +41,6 @@ export function describeGrantsRepoContract(
           aliceViewsPhotos,
           clientAliceReadsNotes,
         ]),
-      );
-    });
-
-    it("lists a subject's grants, telling a user and a client with one id apart", async () => {
-      await repo.add(aliceReadsNotes);
-      await repo.add(aliceViewsPhotos);
-      await repo.add(bobReadsNotes);
-      await repo.add(clientAliceReadsNotes);
-
-      const userGrants = await repo.listBySubject({
-        kind: "user",
-        id: "alice",
-      });
-
-      expect(userGrants).toHaveLength(2);
-      expect(userGrants).toEqual(
-        expect.arrayContaining([aliceReadsNotes, aliceViewsPhotos]),
-      );
-      await expect(
-        repo.listBySubject({ kind: "client", id: "alice" }),
-      ).resolves.toEqual([clientAliceReadsNotes]);
-    });
-
-    it("lists an app's grants", async () => {
-      await repo.add(aliceReadsNotes);
-      await repo.add(aliceViewsPhotos);
-      await repo.add(clientAliceReadsNotes);
-
-      const grants = await repo.listByApp(notes);
-
-      expect(grants).toHaveLength(2);
-      expect(grants).toEqual(
-        expect.arrayContaining([aliceReadsNotes, clientAliceReadsNotes]),
       );
     });
 
