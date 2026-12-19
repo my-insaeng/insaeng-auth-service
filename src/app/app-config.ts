@@ -31,7 +31,6 @@ const envSchema = z.object({
         .map((email) => email.trim())
         .filter((email) => email !== ""),
     ),
-  REGISTRY_SYNC_INTERVAL_SECONDS: z.coerce.number().int().min(0).default(30),
 });
 
 export interface AppConfig {
@@ -45,7 +44,6 @@ export interface AppConfig {
   googleClientSecret: string;
   cookieDomain: string;
   bootstrapAdminEmails: string[];
-  registrySyncIntervalSeconds: number;
 }
 
 function formatIssues(error: z.ZodError): string {
@@ -67,7 +65,6 @@ export class EnvAppConfig implements AppConfig {
   readonly googleClientSecret: string;
   readonly cookieDomain: string;
   readonly bootstrapAdminEmails: string[];
-  readonly registrySyncIntervalSeconds: number;
 
   constructor(env: NodeJS.ProcessEnv) {
     const result = envSchema.safeParse(env);
@@ -85,7 +82,6 @@ export class EnvAppConfig implements AppConfig {
       GOOGLE_CLIENT_SECRET,
       COOKIE_DOMAIN,
       BOOTSTRAP_ADMIN_EMAILS,
-      REGISTRY_SYNC_INTERVAL_SECONDS,
     } = result.data;
     this.port = PORT;
     this.databaseUrl = DATABASE_URL;
@@ -97,6 +93,5 @@ export class EnvAppConfig implements AppConfig {
     this.googleClientSecret = GOOGLE_CLIENT_SECRET;
     this.cookieDomain = COOKIE_DOMAIN;
     this.bootstrapAdminEmails = BOOTSTRAP_ADMIN_EMAILS;
-    this.registrySyncIntervalSeconds = REGISTRY_SYNC_INTERVAL_SECONDS;
   }
 }

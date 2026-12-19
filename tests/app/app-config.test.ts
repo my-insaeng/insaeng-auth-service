@@ -50,7 +50,6 @@ describe("EnvAppConfig", () => {
         PORT: "8080",
         LOG_LEVEL: "debug",
         NODE_ENV: "production",
-        REGISTRY_SYNC_INTERVAL_SECONDS: "0",
       }),
     ).toEqual({
       port: 8080,
@@ -59,7 +58,6 @@ describe("EnvAppConfig", () => {
       nodeEnv: "production",
       ...authFields,
       bootstrapAdminEmails: [],
-      registrySyncIntervalSeconds: 0,
     });
   });
 
@@ -71,7 +69,6 @@ describe("EnvAppConfig", () => {
       nodeEnv: "development",
       ...authFields,
       bootstrapAdminEmails: [],
-      registrySyncIntervalSeconds: 30,
     });
   });
 
