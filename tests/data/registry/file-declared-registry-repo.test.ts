@@ -105,6 +105,16 @@ describe("FileDeclaredRegistryRepo", () => {
     );
 
     await expect(repo.listApps()).resolves.toEqual([]);
-    await expect(repo.listClients()).resolves.toEqual([]);
+    await expect(repo.listClients()).resolves.toEqual([
+      {
+        name: "insaeng-cli",
+        type: "public",
+        redirectUris: ["http://127.0.0.1/callback"],
+        grantTypes: ["authorization_code", "refresh_token"],
+        apps: [],
+        jwks: [],
+        grants: [],
+      },
+    ]);
   });
 });
