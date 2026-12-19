@@ -180,7 +180,7 @@ describe("InsaengPluginSource", () => {
 
     await expect(
       source.replaceClientJwks(jobsClient.clientId, { keys: [privateJwk] }),
-    ).rejects.toMatchObject({ statusCode: 400 });
+    ).rejects.toThrow("jwks must contain only public asymmetric keys");
   });
 
   it("refuses to replace the keys of an unknown client", async () => {
