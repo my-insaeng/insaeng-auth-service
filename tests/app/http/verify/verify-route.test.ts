@@ -9,11 +9,11 @@ import {
   type HttpAuthentication,
 } from "../../../../src/app/http/http-server.js";
 import { VerifyRoute } from "../../../../src/app/http/verify/verify-route.js";
-import type { RequestDecision } from "../../../../src/domain/authz-decisions/request-decision-entity.js";
+import type { GateDecision } from "../../../../src/domain/gate/gate-decision-entity.js";
 import type {
-  VerifyRequestInput,
-  VerifyRequestUseCase,
-} from "../../../../src/domain/authz-decisions/use-cases/verify-request-use-case.js";
+  VerifyGateRequestInput,
+  VerifyGateRequestUseCase,
+} from "../../../../src/domain/gate/use-cases/verify-gate-request-use-case.js";
 
 const loginLocation =
   "https://auth.apps.example.test/login?redirect=https%3A%2F%2Fnotes.apps.example.test%2F";
@@ -28,18 +28,18 @@ class RejectingAuthentication implements HttpAuthentication {
   }
 }
 
-class StubVerifyRequest implements VerifyRequestUseCase {
-  readonly inputs: VerifyRequestInput[] = [];
+class StubVerifyRequest implements VerifyGateRequestUseCase {
+  readonly inputs: VerifyGateRequestInput[] = [];
 
-  constructor(private readonly decision: RequestDecision) {}
+  constructor(private readonly decision: GateDecision) {}
 
-  execute(input: VerifyRequestInput): Promise<RequestDecision> {
+  execute(input: VerifyGateRequestInput): Promise<GateDecision> {
     this.inputs.push(input);
     return Promise.resolve(this.decision);
   }
 }
 
-function buildApp(decision: RequestDecision): {
+function buildApp(decision: GateDecision): {
   app: OpenAPIHono;
   verifyRequest: StubVerifyRequest;
 } {

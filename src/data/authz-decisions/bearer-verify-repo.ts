@@ -3,7 +3,7 @@ import type { Principal } from "@insaeng/auth/domain";
 import type {
   BearerVerifyInput,
   BearerVerifyRepo,
-} from "../../domain/authz-decisions/bearer-verify-repo.js";
+} from "../../domain/gate/bearer-verify-repo.js";
 import type { BetterAuthSource } from "../sources/better-auth/better-auth-source.js";
 
 type AudienceAuthRepo = AuthData["authRepo"];
