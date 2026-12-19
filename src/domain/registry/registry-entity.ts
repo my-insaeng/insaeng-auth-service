@@ -38,6 +38,11 @@ export interface DeclaredClient {
   readonly grants: readonly ClientGrant[];
 }
 
+export interface DeclaredRegistry {
+  readonly apps: readonly DeclaredApp[];
+  readonly clients: readonly DeclaredClient[];
+}
+
 export interface App {
   readonly identity: string;
   readonly name: string;
@@ -114,4 +119,61 @@ export function refusedClientChange(
     );
   }
   return null;
+}
+
+export function declaredRegistryProblems({
+  apps,
+  clients,
+}: DeclaredRegistry): string[] {
+  const problems: string[] = [];
+  const rolesByApp = new Map<string, Set<string>>();
+  const identities = new Set<string>();
+  for (const app of apps) {
+    if (rolesByApp.has(app.name)) {
+      problems.push(`Duplicate app name ${app.name}`);
+    }
+    rolesByApp.set(app.name, new Set(app.roles.map((role) => role.name)));
+    const identity = appIdentity(app.host);
+    if (identities.has(identity)) {
+      problems.push(`Duplicate app host ${app.host}`);
+    }
+    identities.add(identity);
+  }
+  const clientNames = new Set<string>();
+  for (const client of clients) {
+    if (clientNames.has(client.name)) {
+      problems.push(`Duplicate client name ${client.name}`);
+    }
+    clientNames.add(client.name);
+    for (const app of client.apps) {
+      if (!rolesByApp.has(app)) {
+        problems.push(`Client ${client.name} names unknown app ${app}`);
+      }
+    }
+    for (const grant of client.grants) {
+      const declaredRoles = rolesByApp.get(grant.app);
+      if (!declaredRoles) {
+        problems.push(`Client ${client.name} grants unknown app ${grant.app}`);
+        continue;
+      }
+      for (const role of grant.roles) {
+        if (!declaredRoles.has(role)) {
+          problems.push(
+            `Client ${client.name} grants role ${role} that app ${grant.app} does not declare`,
+          );
+        }
+      }
+    }
+  }
+  return problems;
+}
+
+export class InvalidDeclaredRegistry extends Error {
+  override readonly name = "InvalidDeclaredRegistry";
+
+  constructor(readonly problems: readonly string[]) {
+    super(
+      `Declared registry is invalid:\n${problems.map((problem) => `- ${problem}`).join("\n")}`,
+    );
+  }
 }
