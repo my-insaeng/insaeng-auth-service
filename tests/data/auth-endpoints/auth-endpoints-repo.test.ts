@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import { BetterAuthEndpointsRepo } from "../../../src/data/auth-endpoints/auth-endpoints-repo.js";
+import type { DiscoveryMetadata } from "../../../src/domain/auth-endpoints/auth-endpoint-entity.js";
 import {
   BetterAuthFlow,
   flowBaseUrl,
@@ -82,10 +83,122 @@ describe("BetterAuthEndpointsRepo discovery metadata", () => {
       });
     },
   );
+
+  it("leaves out the provider's endpoints the allowlist does not serve", async () => {
+    const metadata = await repo.discoveryMetadata(
+      "openid-configuration",
+      new Request(`${flowBaseUrl}/.well-known/openid-configuration`),
+    );
+
+    expect(metadata).not.toHaveProperty("introspection_endpoint");
+    expect(metadata).toMatchObject({
+      prompt_values_supported: ["login", "none"],
+    });
+  });
+});
+
+describe("BetterAuthEndpointsRepo served discovery metadata", () => {
+  const baseUrl = "https://auth.apps.example.test";
+
+  function discoveryMetadataServedFrom(
+    metadata: DiscoveryMetadata,
+  ): Promise<DiscoveryMetadata> {
+    const answer = () => Promise.resolve(Response.json(metadata));
+    return new BetterAuthEndpointsRepo({
+      handler: answer,
+      authServerMetadata: answer,
+      openIdConfiguration: answer,
+    }).discoveryMetadata(
+      "openid-configuration",
+      new Request(`${baseUrl}/.well-known/openid-configuration`),
+    );
+  }
+
+  it("advertises only the endpoints the allowlist serves", async () => {
+    const metadata = await discoveryMetadataServedFrom({
+      issuer: baseUrl,
+      token_endpoint: `${baseUrl}/api/auth/oauth2/token`,
+      device_authorization_endpoint: `${baseUrl}/api/auth/device/code`,
+      introspection_endpoint: `${baseUrl}/api/auth/oauth2/introspect`,
+      end_session_endpoint: `${baseUrl}/api/auth/oauth2/end-session`,
+      registration_endpoint: "not a url",
+      scopes_supported: ["openid"],
+    });
+
+    expect(metadata).toEqual({
+      issuer: baseUrl,
+      token_endpoint: `${baseUrl}/api/auth/oauth2/token`,
+      scopes_supported: ["openid"],
+    });
+  });
+
+  it("advertises only the prompts and client authentication the service supports", async () => {
+    const metadata = await discoveryMetadataServedFrom({
+      issuer: baseUrl,
+      token_endpoint: `${baseUrl}/api/auth/oauth2/token`,
+      revocation_endpoint: `${baseUrl}/api/auth/oauth2/revoke`,
+      prompt_values_supported: [
+        "login",
+        "consent",
+        "create",
+        "select_account",
+        "none",
+      ],
+      token_endpoint_auth_methods_supported: [
+        "client_secret_basic",
+        "client_secret_post",
+        "private_key_jwt",
+      ],
+      revocation_endpoint_auth_methods_supported: [
+        "client_secret_basic",
+        "private_key_jwt",
+      ],
+    });
+
+    expect(metadata).toEqual({
+      issuer: baseUrl,
+      token_endpoint: `${baseUrl}/api/auth/oauth2/token`,
+      revocation_endpoint: `${baseUrl}/api/auth/oauth2/revoke`,
+      prompt_values_supported: ["login", "none"],
+      token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
+      revocation_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
+    });
+  });
+
+  it("drops client authentication metadata of endpoints it does not serve", async () => {
+    const metadata = await discoveryMetadataServedFrom({
+      issuer: baseUrl,
+      introspection_endpoint: `${baseUrl}/api/auth/oauth2/introspect`,
+      introspection_endpoint_auth_methods_supported: ["private_key_jwt"],
+      introspection_endpoint_auth_signing_alg_values_supported: ["EdDSA"],
+    });
+
+    expect(metadata).toEqual({ issuer: baseUrl });
+  });
+
+  it("drops back-channel logout and DPoP, which the service does not offer", async () => {
+    const metadata = await discoveryMetadataServedFrom({
+      issuer: baseUrl,
+      backchannel_logout_supported: true,
+      backchannel_logout_session_supported: true,
+      dpop_signing_alg_values_supported: ["EdDSA", "ES256"],
+    });
+
+    expect(metadata).toEqual({ issuer: baseUrl });
+  });
+
+  it("drops a jwks_uri the allowlist does not serve", async () => {
+    const metadata = await discoveryMetadataServedFrom({
+      issuer: baseUrl,
+      jwks_uri: `${baseUrl}/api/auth/unserved-jwks`,
+    });
+
+    expect(metadata).toEqual({ issuer: baseUrl });
+  });
 });
 
 describe("BetterAuthEndpointsRepo forwarding", () => {
-  it("forwards an endpoint without middleware unchanged", async () => {
+  it("forwards an endpoint it does not normalize unchanged", async () => {
     const response = await repo.forward(
       new Request(`${flowBaseUrl}/api/auth/ok`),
     );

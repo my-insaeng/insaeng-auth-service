@@ -10,9 +10,22 @@ import {
 import { makeSignature } from "better-auth/crypto";
 import { signJWT } from "better-auth/plugins/jwt";
 import { z } from "zod";
-import { unsupportedPrompts } from "../../../domain/auth-endpoints/auth-endpoint-entity.js";
 
 const systemRole = "insaeng-system";
+
+const supportedPrompts: readonly unknown[] = ["login", "none"];
+const consentRefusedPrompts: readonly unknown[] = ["consent"];
+
+function unsupportedPrompts(prompt: string): string[] {
+  return prompt
+    .split(" ")
+    .filter(
+      (value) =>
+        value !== "" &&
+        !supportedPrompts.includes(value) &&
+        !consentRefusedPrompts.includes(value),
+    );
+}
 
 const clientJwksSchema = z.object({
   keys: z.array(z.record(z.string(), z.unknown())),
@@ -164,6 +177,8 @@ async function isRegisteredRedirect(
 export class InsaengPluginSource implements BetterAuthPlugin {
   static readonly consentRequiredPath = "/insaeng/consent-required";
   static readonly systemRole = systemRole;
+  static readonly supportedPrompts = supportedPrompts;
+  static readonly unsupportedPrompts = unsupportedPrompts;
 
   readonly id = "insaeng";
 

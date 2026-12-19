@@ -201,6 +201,23 @@ describe("InsaengPluginSource", () => {
   });
 });
 
+describe("InsaengPluginSource.unsupportedPrompts", () => {
+  it.each(["login", "none", "consent", "login consent", ""])(
+    "accepts prompt=%j",
+    (prompt) => {
+      expect(InsaengPluginSource.unsupportedPrompts(prompt)).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["create", ["create"]],
+    ["select_account", ["select_account"]],
+    ["login  unknown", ["unknown"]],
+  ])("refuses the unsupported values in prompt=%j", (prompt, refused) => {
+    expect(InsaengPluginSource.unsupportedPrompts(prompt)).toEqual(refused);
+  });
+});
+
 describe("InsaengPluginSource authorize prompts", () => {
   it.each([
     ["create", "create"],
