@@ -1,10 +1,15 @@
 import type { RegistryStoreRepo } from "../../registry/registry-store-repo.js";
-import { appDefinesRole, grantsOfClient, type Grant } from "../grant-entity.js";
+import {
+  appDefinesRole,
+  grantsOfClient,
+  userSubjectGrant,
+  type SubjectGrant,
+} from "../grant-entity.js";
 import type { GrantsRepo } from "../grants-repo.js";
 
 export interface InertAppGrants {
   readonly app: string;
-  readonly grants: readonly Grant[];
+  readonly grants: readonly SubjectGrant[];
 }
 
 export interface ListInertGrantsOutput {
@@ -31,8 +36,11 @@ export class ListInertGrantsUseCaseImpl implements ListInertGrantsUseCase {
     const clientGrants = clients
       .filter((client) => client.enabled)
       .flatMap(grantsOfClient);
-    const inertByApp = new Map<string, Grant[]>();
-    for (const grant of [...userGrants, ...clientGrants]) {
+    const inertByApp = new Map<string, SubjectGrant[]>();
+    for (const grant of [
+      ...userGrants.map(userSubjectGrant),
+      ...clientGrants,
+    ]) {
       const app = appsByIdentity.get(grant.app);
       if (app !== undefined && appDefinesRole(app, grant.role)) {
         continue;

@@ -1,7 +1,6 @@
 import { OpenAPIHono, createRoute } from "@hono/zod-openapi";
 import type { AuthEnv } from "@insaeng/auth/hono";
 import {
-  ClientGrantsAreDeclared,
   UnknownApp,
   UnknownRole,
   UnknownUser,
@@ -59,7 +58,6 @@ const grantRoleOperation = createRoute({
     400: problemResponseSchema("Invalid grant"),
     401: unauthenticatedResponseSchema,
     403: problemResponseSchema("The caller may not write grants"),
-    409: problemResponseSchema("Client grants are declared in Git"),
     422: problemResponseSchema(
       "The app or role is not registered, or the user does not exist",
     ),
@@ -79,7 +77,6 @@ const revokeRoleOperation = createRoute({
     400: problemResponseSchema("Invalid grant"),
     401: unauthenticatedResponseSchema,
     403: problemResponseSchema("The caller may not write grants"),
-    409: problemResponseSchema("Client grants are declared in Git"),
     500: problemResponseSchema("Unexpected error"),
   },
 });
@@ -91,9 +88,6 @@ const grantsErrorHandler = createProblemErrorHandler((error) => {
     error instanceof UnknownUser
   ) {
     return { status: 422, detail: error.message };
-  }
-  if (error instanceof ClientGrantsAreDeclared) {
-    return { status: 409, detail: error.message };
   }
   return undefined;
 });
@@ -117,8 +111,8 @@ export class AdminGrantsRoute implements HttpRoute {
       });
       return c.json(
         {
-          grants: grants.map(({ subject, app, role }) => ({
-            subject: { kind: subject.kind, id: subject.id },
+          grants: grants.map(({ userId, app, role }) => ({
+            userId,
             app,
             role,
           })),
@@ -136,11 +130,8 @@ export class AdminGrantsRoute implements HttpRoute {
     });
 
     routes.openapi(revokeRoleOperation, async (c) => {
-      const { subjectKind, subjectId, app, role } = c.req.valid("query");
       await this.revokeRole.execute({
-        subject: { kind: subjectKind, id: subjectId },
-        app,
-        role,
+        ...c.req.valid("query"),
         caller: c.var.principal,
       });
       return c.body(null, 204);

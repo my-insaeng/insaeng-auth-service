@@ -14,10 +14,7 @@ export function describeGrantsRepoContract(
     const aliceReadsNotes = aUserGrant();
     const aliceWritesNotes = aUserGrant({ role: "writer" });
     const aliceViewsPhotos = aUserGrant({ app: photos, role: "viewer" });
-    const bobReadsNotes = aUserGrant({ subject: { kind: "user", id: "bob" } });
-    const clientAliceReadsNotes = aUserGrant({
-      subject: { kind: "client", id: "alice" },
-    });
+    const bobReadsNotes = aUserGrant({ userId: "bob" });
 
     beforeEach(async () => {
       repo = await makeRepo();
@@ -30,7 +27,7 @@ export function describeGrantsRepoContract(
     it("lists every added grant", async () => {
       await repo.add(aliceReadsNotes);
       await repo.add(aliceViewsPhotos);
-      await repo.add(clientAliceReadsNotes);
+      await repo.add(bobReadsNotes);
 
       const grants = await repo.listAll();
 
@@ -39,7 +36,7 @@ export function describeGrantsRepoContract(
         expect.arrayContaining([
           aliceReadsNotes,
           aliceViewsPhotos,
-          clientAliceReadsNotes,
+          bobReadsNotes,
         ]),
       );
     });
@@ -54,7 +51,7 @@ export function describeGrantsRepoContract(
     it("removes only the matching grant", async () => {
       await repo.add(aliceReadsNotes);
       await repo.add(aliceWritesNotes);
-      await repo.add(clientAliceReadsNotes);
+      await repo.add(bobReadsNotes);
 
       await repo.remove(aliceReadsNotes);
 
@@ -62,7 +59,7 @@ export function describeGrantsRepoContract(
 
       expect(grants).toHaveLength(2);
       expect(grants).toEqual(
-        expect.arrayContaining([aliceWritesNotes, clientAliceReadsNotes]),
+        expect.arrayContaining([aliceWritesNotes, bobReadsNotes]),
       );
     });
 

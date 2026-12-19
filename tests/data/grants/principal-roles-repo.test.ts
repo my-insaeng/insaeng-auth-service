@@ -6,7 +6,7 @@ import { ProviderRegistryStoreRepo } from "../../../src/data/registry/registry-s
 import { PostgresDbSource } from "../../../src/data/sources/db/db-source.js";
 import {
   grantsOfClient,
-  sameGrant,
+  userSubjectGrant,
 } from "../../../src/domain/grants/grant-entity.js";
 import { ListInertGrantsUseCaseImpl } from "../../../src/domain/grants/use-cases/list-inert-grants-use-case.js";
 import {
@@ -76,9 +76,18 @@ describe("PostgresPrincipalRolesRepo", () => {
     ).execute();
     const inert = apps.flatMap((app) => app.grants);
 
-    for (const grant of [...(world.grants ?? []), ...grantsOfClient(backup)]) {
+    for (const grant of [
+      ...(world.grants ?? []).map(userSubjectGrant),
+      ...grantsOfClient(backup),
+    ]) {
       const found = await repo.rolesFor(grant);
-      const isInert = inert.some((candidate) => sameGrant(candidate, grant));
+      const isInert = inert.some(
+        ({ subject, app, role }) =>
+          subject.kind === grant.subject.kind &&
+          subject.id === grant.subject.id &&
+          app === grant.app &&
+          role === grant.role,
+      );
 
       expect(found?.roles.includes(grant.role)).toBe(!isInert);
     }

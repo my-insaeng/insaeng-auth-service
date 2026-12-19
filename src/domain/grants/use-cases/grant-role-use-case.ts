@@ -7,7 +7,6 @@ import {
 import type { RegistryStoreRepo } from "../../registry/registry-store-repo.js";
 import {
   appDefinesRole,
-  requireUserSubject,
   UnknownApp,
   UnknownRole,
   UnknownUser,
@@ -38,7 +37,6 @@ export class GrantRoleUseCaseImpl implements GrantRoleUseCase {
       action: "grants:write",
       resource: grantLedgerResource(),
     });
-    requireUserSubject(grant.subject);
     const apps = await this.registry.listApps();
     const app = apps.find(
       ({ identity, enabled }) => identity === grant.app && enabled,
@@ -49,8 +47,8 @@ export class GrantRoleUseCaseImpl implements GrantRoleUseCase {
     if (!appDefinesRole(app, grant.role)) {
       throw new UnknownRole(grant.app, grant.role);
     }
-    if ((await this.users.findById(grant.subject.id)) === undefined) {
-      throw new UnknownUser(grant.subject.id);
+    if ((await this.users.findById(grant.userId)) === undefined) {
+      throw new UnknownUser(grant.userId);
     }
     await this.grants.add(grant);
   }

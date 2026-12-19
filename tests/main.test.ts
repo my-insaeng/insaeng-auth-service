@@ -165,7 +165,7 @@ async function sessionCookieWithNotesRole(): Promise<string> {
     const flow = new BetterAuthFlow(source);
     const userId = await flow.createUser();
     await new PostgresGrantsRepo(db).add({
-      subject: { kind: "user", id: userId },
+      userId,
       app: notesIdentity,
       role: "reader",
     });

@@ -6,7 +6,7 @@ import type { GrantsRepo } from "../../../src/domain/grants/grants-repo.js";
 
 export function aUserGrant(overrides: Partial<Grant> = {}): Grant {
   return {
-    subject: { kind: "user", id: "alice" },
+    userId: "alice",
     app: "https://notes.apps.jaewonyang.com",
     role: "reader",
     ...overrides,
