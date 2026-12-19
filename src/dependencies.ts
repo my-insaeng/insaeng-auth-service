@@ -9,7 +9,6 @@ import { AuthEndpointsRoute } from "./app/http/auth-endpoints/auth-endpoints-rou
 import { DevicesRoute } from "./app/http/devices/devices-route.js";
 import { HealthRoute } from "./app/http/health/health-route.js";
 import { AdminGrantsRoute } from "./app/http/admin/admin-grants-route.js";
-import { AdminRegistryRoute } from "./app/http/admin/admin-registry-route.js";
 import { AdminUsersRoute } from "./app/http/admin/admin-users-route.js";
 import { HonoHttpServer } from "./app/http/http-server.js";
 import type { HttpServer } from "./app/http/http-server.js";
@@ -24,7 +23,6 @@ import { BetterAuthDevicesRepo } from "./data/devices/devices-repo.js";
 import { PostgresGrantsRepo } from "./data/grants/grants-repo.js";
 import { PostgresPrincipalRolesRepo } from "./data/grants/principal-roles-repo.js";
 import { FileDeclaredRegistryRepo } from "./data/registry/file-declared-registry-repo.js";
-import { InMemoryRegistryStatusRepo } from "./data/registry/registry-status-repo.js";
 import { ProviderRegistryStoreRepo } from "./data/registry/registry-store-repo.js";
 import { BetterAuthSessionsRepo } from "./data/sessions/sessions-repo.js";
 import { BetterAuthSignInRepo } from "./data/sign-in/sign-in-repo.js";
@@ -45,10 +43,8 @@ import { ListInertGrantsUseCaseImpl } from "./domain/grants/use-cases/list-inert
 import { GrantRoleUseCaseImpl } from "./domain/grants/use-cases/grant-role-use-case.js";
 import { ListGrantsUseCaseImpl } from "./domain/grants/use-cases/list-grants-use-case.js";
 import { RevokeRoleUseCaseImpl } from "./domain/grants/use-cases/revoke-role-use-case.js";
-import { ReadRegistryStatusUseCaseImpl } from "./domain/registry/use-cases/read-registry-status-use-case.js";
-import { RunRegistrySyncUseCaseImpl } from "./domain/registry/use-cases/run-registry-sync-use-case.js";
-import type { RunRegistrySyncUseCase } from "./domain/registry/use-cases/run-registry-sync-use-case.js";
 import { SyncRegistryUseCaseImpl } from "./domain/registry/use-cases/sync-registry-use-case.js";
+import type { SyncRegistryUseCase } from "./domain/registry/use-cases/sync-registry-use-case.js";
 import { ResolveSessionCallerUseCaseImpl } from "./domain/sessions/use-cases/resolve-session-caller-use-case.js";
 import { StartSignInUseCaseImpl } from "./domain/sign-in/use-cases/start-sign-in-use-case.js";
 import { BuildClaimsUseCaseImpl } from "./domain/tokens/use-cases/build-claims-use-case.js";
@@ -70,7 +66,7 @@ export interface Dependencies {
   logger: Logger;
   app: OpenAPIHono;
   bootstrapAdmins: BootstrapAdminsUseCase;
-  runRegistrySync: RunRegistrySyncUseCase;
+  syncRegistry: SyncRegistryUseCase;
   close: () => Promise<void>;
 }
 
@@ -111,7 +107,6 @@ export function createDependencies(
     principalRolesSource,
   );
   const registryStoreRepo = new ProviderRegistryStoreRepo(betterAuth, db);
-  const registryStatusRepo = new InMemoryRegistryStatusRepo();
   const declaredRegistryRepo = new FileDeclaredRegistryRepo(
     jsonFileSource,
     registryPath,
@@ -169,20 +164,10 @@ export function createDependencies(
     grantsRepo,
     registryStoreRepo,
   );
-  const readRegistryStatus = new ReadRegistryStatusUseCaseImpl(
-    registryStoreRepo,
-    registryStatusRepo,
-    listInertGrants,
-    assertCan,
-  );
-  const runRegistrySync = new RunRegistrySyncUseCaseImpl(
-    new SyncRegistryUseCaseImpl(
-      declaredRegistryRepo,
-      registryStoreRepo,
-      listInertGrants,
-    ),
+  const syncRegistry = new SyncRegistryUseCaseImpl(
     declaredRegistryRepo,
-    registryStatusRepo,
+    registryStoreRepo,
+    listInertGrants,
   );
   const verifyRequest = new VerifyRequestUseCaseImpl(
     decideAuthz,
@@ -211,7 +196,6 @@ export function createDependencies(
     ],
     routes: [
       new AdminUsersRoute(listUsers, banUser),
-      new AdminRegistryRoute(readRegistryStatus),
       new AdminGrantsRoute(listGrants, grantRole, revokeRole),
       new DevicesRoute(listDevices, revokeDevice),
     ],
@@ -221,7 +205,7 @@ export function createDependencies(
     logger,
     app: server.app,
     bootstrapAdmins,
-    runRegistrySync,
+    syncRegistry,
     close: () => pool.end(),
   };
 }

@@ -21,7 +21,7 @@ export async function main(
   options: DependencyOptions = {},
 ): Promise<Service> {
   const config: AppConfig = new EnvAppConfig(env);
-  const { logger, app, bootstrapAdmins, runRegistrySync, close } =
+  const { logger, app, bootstrapAdmins, syncRegistry, close } =
     createDependencies(config, options);
 
   try {
@@ -34,8 +34,14 @@ export async function main(
       emails: config.bootstrapAdminEmails,
     });
     logger.info({ promoted }, "promoted bootstrap admins");
-    await runRegistrySync.execute();
-    logger.info("synced the registry");
+    const synced = await syncRegistry.execute();
+    logger.info(
+      {
+        apps: Object.fromEntries(synced.apps),
+        clients: Object.fromEntries(synced.clients),
+      },
+      "synced the registry",
+    );
     const server = await new NodeHttpRunner(app, config.port).start();
     logger.info({ port: server.port }, "listening");
 

@@ -3,7 +3,6 @@ export type Action =
   | "devices:revoke"
   | "grants:read"
   | "grants:write"
-  | "registry:read"
   | "users:ban"
   | "users:list";
 
@@ -17,19 +16,6 @@ export function entityUid<Type extends string>(
   id: string,
 ): EntityUid<Type> {
   return { type, id };
-}
-
-export type AppRegistry = Record<string, never>;
-
-export type AppRegistryResource = Pick<EntityUid<"AppRegistry">, "type"> & {
-  id?: string;
-};
-
-export function appRegistryResource(id?: string): AppRegistryResource {
-  return {
-    type: "AppRegistry",
-    ...(id === undefined ? {} : { id }),
-  };
 }
 
 export type Client = Record<string, never>;

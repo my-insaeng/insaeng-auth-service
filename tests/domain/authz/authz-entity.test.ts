@@ -19,7 +19,6 @@ const adminChecks: [Action, AuthResource][] = [
   ["users:ban", { type: "UserDirectory" }],
   ["grants:read", { type: "GrantLedger" }],
   ["grants:write", { type: "GrantLedger" }],
-  ["registry:read", { type: "AppRegistry" }],
 ];
 
 const deviceActions: Action[] = ["devices:read", "devices:revoke"];
