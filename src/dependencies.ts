@@ -12,8 +12,6 @@ import { AdminGrantsRoute } from "./app/http/admin/admin-grants-route.js";
 import { AdminRegistryRoute } from "./app/http/admin/admin-registry-route.js";
 import { AdminUsersRoute } from "./app/http/admin/admin-users-route.js";
 import { HonoHttpServer } from "./app/http/http-server.js";
-import { StreamPromoteSignedUpAdminsJob } from "./app/jobs/promote-signed-up-admins-job.js";
-import type { PromoteSignedUpAdminsJob } from "./app/jobs/promote-signed-up-admins-job.js";
 import { IntervalRegistrySyncJob } from "./app/jobs/registry-sync-job.js";
 import type { RegistrySyncJob } from "./app/jobs/registry-sync-job.js";
 import type { HttpServer } from "./app/http/http-server.js";
@@ -58,7 +56,6 @@ import { BanUserUseCaseImpl } from "./domain/users/use-cases/ban-user-use-case.j
 import { BootstrapAdminsUseCaseImpl } from "./domain/users/use-cases/bootstrap-admins-use-case.js";
 import type { BootstrapAdminsUseCase } from "./domain/users/use-cases/bootstrap-admins-use-case.js";
 import { ListUsersUseCaseImpl } from "./domain/users/use-cases/list-users-use-case.js";
-import { PromoteSignedUpAdminsUseCaseImpl } from "./domain/users/use-cases/promote-signed-up-admins-use-case.js";
 
 const authzDir = fileURLToPath(new URL("../authz", import.meta.url));
 
@@ -66,7 +63,6 @@ export interface Dependencies {
   logger: Logger;
   app: OpenAPIHono;
   bootstrapAdmins: BootstrapAdminsUseCase;
-  promoteSignedUpAdminsJob: PromoteSignedUpAdminsJob;
   registrySyncJob: RegistrySyncJob;
   close: () => Promise<void>;
 }
@@ -131,10 +127,6 @@ export function createDependencies(config: AppConfig): Dependencies {
     fallback: config.baseUrl,
   });
   const bootstrapAdmins = new BootstrapAdminsUseCaseImpl(usersRepo);
-  const promoteSignedUpAdmins = new PromoteSignedUpAdminsUseCaseImpl(
-    usersRepo,
-    bootstrapAdmins,
-  );
   const listUsers = new ListUsersUseCaseImpl(usersRepo, assertCan);
   const banUser = new BanUserUseCaseImpl(usersRepo, assertCan);
   const listDevices = new ListDevicesUseCaseImpl(devicesRepo, assertCan);
@@ -212,10 +204,6 @@ export function createDependencies(config: AppConfig): Dependencies {
     ],
   });
 
-  const promoteSignedUpAdminsJob = new StreamPromoteSignedUpAdminsJob(
-    promoteSignedUpAdmins,
-    { adminEmails: config.bootstrapAdminEmails, logger },
-  );
   const registrySyncJob = new IntervalRegistrySyncJob(runRegistrySync, {
     intervalSeconds: config.registrySyncIntervalSeconds,
     logger,
@@ -225,7 +213,6 @@ export function createDependencies(config: AppConfig): Dependencies {
     logger,
     app: server.app,
     bootstrapAdmins,
-    promoteSignedUpAdminsJob,
     registrySyncJob,
     close: () => pool.end(),
   };
