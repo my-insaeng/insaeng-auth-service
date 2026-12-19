@@ -1,4 +1,4 @@
-import type { AccessTokenClaims } from "./token-entity.js";
+import type { AccessTokenClaims } from "../tokens/token-entity.js";
 
 export interface MintAccessTokenInput {
   readonly claims: AccessTokenClaims;

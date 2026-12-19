@@ -36,10 +36,9 @@ import { FsJsonFileSource } from "./data/sources/file/json-file-source.js";
 import { ForwardAuthEndpointUseCaseImpl } from "./domain/auth-endpoints/use-cases/forward-auth-endpoint-use-case.js";
 import { ListAuthEndpointsUseCaseImpl } from "./domain/auth-endpoints/use-cases/list-auth-endpoints-use-case.js";
 import { GetDiscoveryMetadataUseCaseImpl } from "./domain/auth-endpoints/use-cases/get-discovery-metadata-use-case.js";
-import { DecideAuthzUseCaseImpl } from "./domain/authz-decisions/use-cases/decide-authz-use-case.js";
-import { VerifyRequestUseCaseImpl } from "./domain/authz-decisions/use-cases/verify-request-use-case.js";
 import { ListDevicesUseCaseImpl } from "./domain/devices/use-cases/list-devices-use-case.js";
 import { RevokeDeviceUseCaseImpl } from "./domain/devices/use-cases/revoke-device-use-case.js";
+import { VerifyGateRequestUseCaseImpl } from "./domain/gate/use-cases/verify-gate-request-use-case.js";
 import { GrantRoleUseCaseImpl } from "./domain/grants/use-cases/grant-role-use-case.js";
 import { ListGrantsUseCaseImpl } from "./domain/grants/use-cases/list-grants-use-case.js";
 import { RevokeRoleUseCaseImpl } from "./domain/grants/use-cases/revoke-role-use-case.js";
@@ -47,7 +46,6 @@ import { SyncRegistryUseCaseImpl } from "./domain/registry/use-cases/sync-regist
 import type { SyncRegistryUseCase } from "./domain/registry/use-cases/sync-registry-use-case.js";
 import { ResolveSessionCallerUseCaseImpl } from "./domain/sessions/use-cases/resolve-session-caller-use-case.js";
 import { StartSignInUseCaseImpl } from "./domain/sign-in/use-cases/start-sign-in-use-case.js";
-import { BuildClaimsUseCaseImpl } from "./domain/tokens/use-cases/build-claims-use-case.js";
 import { BanUserUseCaseImpl } from "./domain/users/use-cases/ban-user-use-case.js";
 import { BootstrapAdminsUseCaseImpl } from "./domain/users/use-cases/bootstrap-admins-use-case.js";
 import type { BootstrapAdminsUseCase } from "./domain/users/use-cases/bootstrap-admins-use-case.js";
@@ -155,20 +153,15 @@ export function createDependencies(
     assertCan,
   );
   const revokeRole = new RevokeRoleUseCaseImpl(grantsRepo, assertCan);
-  const decideAuthz = new DecideAuthzUseCaseImpl(
-    appsRepo,
-    bearerVerifyRepo,
-    sessionsRepo,
-    principalRolesRepo,
-  );
-  const buildClaims = new BuildClaimsUseCaseImpl(principalRolesRepo);
   const syncRegistry = new SyncRegistryUseCaseImpl(
     declaredRegistryRepo,
     registryStoreRepo,
   );
-  const verifyRequest = new VerifyRequestUseCaseImpl(
-    decideAuthz,
-    buildClaims,
+  const verifyGateRequest = new VerifyGateRequestUseCaseImpl(
+    appsRepo,
+    bearerVerifyRepo,
+    sessionsRepo,
+    principalRolesRepo,
     tokenMinterRepo,
     {
       loginUrl: new URL("/login", config.baseUrl).href,
@@ -188,7 +181,7 @@ export function createDependencies(
       new SignInRoute(startSignIn),
       new LoginRoute(startSignIn),
       new AuthEndpointsRoute(listAuthEndpoints, forwardAuthEndpoint),
-      new VerifyRoute(verifyRequest),
+      new VerifyRoute(verifyGateRequest),
       new WellKnownRoute(getDiscoveryMetadata),
     ],
     routes: [
