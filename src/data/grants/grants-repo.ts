@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Grant, GrantSubject } from "../../domain/grants/grant-entity.js";
+import type { Grant } from "../../domain/grants/grant-entity.js";
 import type { GrantsRepo } from "../../domain/grants/grants-repo.js";
 import type { DbSource } from "../sources/db/db-source.js";
 
@@ -31,28 +31,6 @@ function grantKey(grant: Grant): string[] {
 
 export class PostgresGrantsRepo implements GrantsRepo {
   constructor(private readonly db: DbSource) {}
-
-  async listBySubject(subject: GrantSubject): Promise<Grant[]> {
-    const rows = await this.db.query(
-      `${selectGrants}
-       WHERE subject_kind = $1 AND subject_id = $2
-       ${grantOrder}`,
-      [subject.kind, subject.id],
-      grantRow,
-    );
-    return rows.map(toGrant);
-  }
-
-  async listByApp(app: string): Promise<Grant[]> {
-    const rows = await this.db.query(
-      `${selectGrants}
-       WHERE app_identity = $1
-       ${grantOrder}`,
-      [app],
-      grantRow,
-    );
-    return rows.map(toGrant);
-  }
 
   async listAll(): Promise<Grant[]> {
     const rows = await this.db.query(

@@ -1,8 +1,6 @@
 import {
   sameGrant,
-  sameSubject,
   type Grant,
-  type GrantSubject,
 } from "../../../src/domain/grants/grant-entity.js";
 import type { GrantsRepo } from "../../../src/domain/grants/grants-repo.js";
 
@@ -20,16 +18,6 @@ export class FakeGrantsRepo implements GrantsRepo {
 
   constructor(...seed: Grant[]) {
     this.grants = [...seed];
-  }
-
-  listBySubject(subject: GrantSubject): Promise<Grant[]> {
-    return Promise.resolve(
-      this.grants.filter((grant) => sameSubject(grant.subject, subject)),
-    );
-  }
-
-  listByApp(app: string): Promise<Grant[]> {
-    return Promise.resolve(this.grants.filter((grant) => grant.app === app));
   }
 
   listAll(): Promise<Grant[]> {

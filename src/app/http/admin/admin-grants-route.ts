@@ -22,7 +22,6 @@ import { problemResponseSchema } from "../problem-schema.js";
 import {
   GrantListSchema,
   GrantSchema,
-  ListGrantsQuerySchema,
   RevokeGrantQuerySchema,
 } from "./admin-grants-schema.js";
 
@@ -30,15 +29,13 @@ const listGrantsOperation = createRoute({
   method: "get",
   path: "/api/admin/grants",
   tags: ["admin"],
-  summary: "List grants, optionally for one app or subject",
+  summary: "List every grant",
   security: permissionSecuritySchema("grants:read"),
-  request: { query: ListGrantsQuerySchema },
   responses: {
     200: {
-      description: "The matching grants",
+      description: "Every grant",
       content: { "application/json": { schema: GrantListSchema } },
     },
-    400: problemResponseSchema("Invalid filters"),
     401: unauthenticatedResponseSchema,
     403: problemResponseSchema("The caller may not read grants"),
     500: problemResponseSchema("Unexpected error"),
@@ -115,13 +112,8 @@ export class AdminGrantsRoute implements HttpRoute {
     routes.onError(grantsErrorHandler);
 
     routes.openapi(listGrantsOperation, async (c) => {
-      const { app, subjectKind, subjectId } = c.req.valid("query");
       const grants = await this.listGrants.execute({
         caller: c.var.principal,
-        ...(app === undefined ? {} : { app }),
-        ...(subjectKind === undefined || subjectId === undefined
-          ? {}
-          : { subject: { kind: subjectKind, id: subjectId } }),
       });
       return c.json(
         {
