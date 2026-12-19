@@ -2,10 +2,12 @@ import { randomUUID } from "node:crypto";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { beforeAll, describe, expect, it } from "vitest";
 import { PostgresBetterAuthSource } from "../../../../src/data/sources/better-auth/better-auth-source.js";
+import { InsaengPluginSource } from "../../../../src/data/sources/better-auth/insaeng-plugin-source.js";
 import {
   BetterAuthFlow,
   flowBaseUrl,
   migratedBetterAuthSource,
+  pkceAuthorization,
 } from "../../../support/better-auth-flow.js";
 
 const source = await migratedBetterAuthSource();
@@ -49,6 +51,32 @@ function postOverHttp(path: string, body: unknown): Promise<Response> {
       body: JSON.stringify(body),
     }),
   );
+}
+
+async function authorize(
+  changes: Record<string, string | null>,
+): Promise<Response> {
+  const { query } = pkceAuthorization(jobsClient);
+  for (const [name, value] of Object.entries(changes)) {
+    if (value === null) {
+      query.delete(name);
+    } else {
+      query.set(name, value);
+    }
+  }
+  return source.handler(
+    new Request(
+      `${flowBaseUrl}/api/auth/oauth2/authorize?${query.toString()}`,
+      {
+        headers: await flow.sessionHeaders(await flow.createUser()),
+        redirect: "manual",
+      },
+    ),
+  );
+}
+
+function redirectedTo(response: Response): URL {
+  return new URL(response.headers.get("location") ?? "", flowBaseUrl);
 }
 
 const firstKey = await signingKey("jobs-web-1");
@@ -170,5 +198,74 @@ describe("InsaengPluginSource", () => {
 
     expect(systemSession.status).toBe(404);
     expect(replaceJwks.status).toBe(404);
+  });
+});
+
+describe("InsaengPluginSource authorize prompts", () => {
+  it.each([
+    ["create", "create"],
+    ["select_account", "select_account"],
+    ["unknown", "unknown"],
+    ["login create", "create"],
+  ])(
+    "refuses prompt=%s with invalid_request at the client's redirect URI",
+    async (prompt, refused) => {
+      const response = await authorize({ prompt });
+      const location = redirectedTo(response);
+
+      expect(response.status).toBe(302);
+      expect(`${location.origin}${location.pathname}`).toBe(
+        jobsClient.redirectUri,
+      );
+      expect(Object.fromEntries(location.searchParams)).toEqual({
+        error: "invalid_request",
+        error_description: `prompt ${refused} is not supported`,
+        state: "state",
+        iss: flowBaseUrl,
+      });
+    },
+  );
+
+  it.each([
+    { redirect_uri: "https://attacker.example.test/callback" },
+    { client_id: "unknown-client" },
+    { redirect_uri: null },
+  ])(
+    "refuses an unsupported prompt without redirecting for %o",
+    async (changes) => {
+      const response = await authorize({ ...changes, prompt: "create" });
+
+      expect(response.status).toBe(400);
+      expect(response.headers.get("location")).toBeNull();
+      await expect(response.json()).resolves.toMatchObject({
+        error: "invalid_request",
+      });
+    },
+  );
+
+  it.each([null, "none"])(
+    "issues a code for prompt=%s to a signed-in user",
+    async (prompt) => {
+      const location = redirectedTo(await authorize({ prompt }));
+
+      expect(`${location.origin}${location.pathname}`).toBe(
+        jobsClient.redirectUri,
+      );
+      expect(location.searchParams.get("code")).toEqual(expect.any(String));
+    },
+  );
+
+  it("sends prompt=login to the login page", async () => {
+    const location = redirectedTo(await authorize({ prompt: "login" }));
+
+    expect(location.pathname).toBe("/login");
+  });
+
+  it("sends prompt=consent to the consent-required refusal", async () => {
+    const location = redirectedTo(await authorize({ prompt: "consent" }));
+
+    expect(location.pathname).toBe(
+      `/api/auth${InsaengPluginSource.consentRequiredPath}`,
+    );
   });
 });
