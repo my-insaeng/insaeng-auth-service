@@ -28,7 +28,6 @@ import {
 const secondsPerDay = 60 * 60 * 24;
 const userPageSize = 100;
 const accessTokenSeconds = 5 * 60;
-const systemSessionRenewalMs = secondsPerDay * 1000;
 const verificationKeysMaxAgeMs = 5 * 60 * 1000;
 
 const defaultSystemUserId = "insaeng-system";
@@ -296,20 +295,11 @@ function isInvalidSignedQuery(error: unknown): boolean {
   );
 }
 
-function isUnauthorized(error: unknown): boolean {
-  return error instanceof APIError && error.status === "UNAUTHORIZED";
-}
-
-type SystemSession = Awaited<
-  ReturnType<BetterAuth["api"]["insaengSystemSession"]>
->;
-
 export class PostgresBetterAuthSource implements BetterAuthSource {
   static readonly defaultSystemUserId = defaultSystemUserId;
   static readonly requestedClientId = requestedClientId;
 
   readonly auth: BetterAuth;
-  private systemSession: Promise<SystemSession> | undefined;
   private verificationKeys = createLocalJWKSet({ keys: [] });
   private verificationKeysFetchedAt = Number.NEGATIVE_INFINITY;
 
@@ -437,33 +427,14 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
   }
 
   async systemSessionHeaders(): Promise<Headers> {
-    let session = await this.systemSession?.catch(() => undefined);
-    if (
-      session === undefined ||
-      session.expiresAt.getTime() - Date.now() < systemSessionRenewalMs
-    ) {
-      this.systemSession = this.auth.api.insaengSystemSession();
-      session = await this.systemSession;
-    }
-    return new Headers({ cookie: session.cookie });
+    const { cookie } = await this.auth.api.insaengSystemSession();
+    return new Headers({ cookie });
   }
 
   private async asSystem<T>(
     call: (headers: Headers) => Promise<T>,
   ): Promise<T> {
-    const headers = await this.systemSessionHeaders();
-    const usedSession = this.systemSession;
-    try {
-      return await call(headers);
-    } catch (error) {
-      if (!isUnauthorized(error)) {
-        throw error;
-      }
-      if (this.systemSession === usedSession) {
-        this.systemSession = undefined;
-      }
-      return call(await this.systemSessionHeaders());
-    }
+    return call(await this.systemSessionHeaders());
   }
 
   async listUnrevokedRefreshTokens(

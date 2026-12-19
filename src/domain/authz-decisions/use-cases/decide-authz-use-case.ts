@@ -1,7 +1,7 @@
 import type { Principal } from "@insaeng/auth/domain";
 import type { PrincipalRolesRepo } from "../../grants/principal-roles-repo.js";
 import { appIdentity } from "../../registry/registry-entity.js";
-import type { RegistryStoreRepo } from "../../registry/registry-store-repo.js";
+import type { AppsRepo } from "../../registry/apps-repo.js";
 import { sessionStanding } from "../../sessions/session-entity.js";
 import type { SessionsRepo } from "../../sessions/sessions-repo.js";
 import type { BearerVerifyRepo } from "../bearer-verify-repo.js";
@@ -25,7 +25,7 @@ export interface DecideAuthzUseCase {
 
 export class DecideAuthzUseCaseImpl implements DecideAuthzUseCase {
   constructor(
-    private readonly registry: RegistryStoreRepo,
+    private readonly apps: AppsRepo,
     private readonly bearers: BearerVerifyRepo,
     private readonly sessions: SessionsRepo,
     private readonly principalRoles: PrincipalRolesRepo,
@@ -57,7 +57,7 @@ export class DecideAuthzUseCaseImpl implements DecideAuthzUseCase {
       return undefined;
     }
     const identity = appIdentity(host);
-    const apps = await this.registry.listApps();
+    const apps = await this.apps.listApps();
     return apps.some((app) => app.identity === identity && app.enabled)
       ? identity
       : undefined;

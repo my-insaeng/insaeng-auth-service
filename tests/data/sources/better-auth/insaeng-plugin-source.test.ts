@@ -114,11 +114,11 @@ describe("InsaengPluginSource", () => {
     expect(accounts).toEqual([]);
   });
 
-  it("reuses the system session until it nears expiry", async () => {
+  it("creates a system session for the system user on each call", async () => {
     const first = await source.systemSessionHeaders();
     const second = await source.systemSessionHeaders();
 
-    expect(second.get("cookie")).toBe(first.get("cookie"));
+    expect(second.get("cookie")).not.toBe(first.get("cookie"));
     await expect(source.getSession(first)).resolves.toMatchObject({
       user: { id: defaultSystemUserId },
     });

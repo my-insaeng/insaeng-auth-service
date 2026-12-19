@@ -4,7 +4,7 @@ import {
   type Action,
   type GrantLedgerResource,
 } from "../../authz/authz-entity.js";
-import type { RegistryStoreRepo } from "../../registry/registry-store-repo.js";
+import type { AppsRepo } from "../../registry/apps-repo.js";
 import {
   appDefinesRole,
   UnknownApp,
@@ -26,7 +26,7 @@ export interface GrantRoleUseCase {
 export class GrantRoleUseCaseImpl implements GrantRoleUseCase {
   constructor(
     private readonly grants: GrantsRepo,
-    private readonly registry: RegistryStoreRepo,
+    private readonly registry: AppsRepo,
     private readonly users: UsersRepo,
     private readonly assertCan: AssertCanUseCase<Action, GrantLedgerResource>,
   ) {}
