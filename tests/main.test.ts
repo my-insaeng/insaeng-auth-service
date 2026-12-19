@@ -201,6 +201,20 @@ describe("main", () => {
       { apps: [declaredNotes, declaredNotes], clients: [] },
       "Declared registry is invalid",
     ],
+    [
+      "declares a client the provider refuses",
+      {
+        apps: [declaredNotes],
+        clients: [
+          {
+            name: "notes-service",
+            type: "service",
+            jwks: [{ kty: "oct", kid: "sym", k: "c2VjcmV0" }],
+          },
+        ],
+      },
+      "jwks must contain only public asymmetric keys",
+    ],
   ])(
     "refuses to start when registry.json %s",
     async (_case, registry, message) => {

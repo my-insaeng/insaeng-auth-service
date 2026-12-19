@@ -6,7 +6,6 @@ import {
   oauthProviderAuthServerMetadata,
   oauthProviderOpenIdConfigMetadata,
 } from "@better-auth/oauth-provider";
-import { validatePublicClientJwks } from "@better-auth/oauth-provider/internal";
 import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import { admin, jwt, type UserWithRole } from "better-auth/plugins";
@@ -256,7 +255,6 @@ export interface BetterAuthSource {
   revokeRefreshToken(id: string): Promise<void>;
   findOAuthClients(clientIds: string[]): Promise<BetterAuthOAuthClient[]>;
   replaceClientJwks(clientId: string, jwks: ClientJwks): Promise<void>;
-  clientJwksRefusal(jwks: ClientJwks): string | null;
   signAccessToken(
     claims: SignedAccessTokenClaims,
     lifetimeSeconds: number,
@@ -293,6 +291,19 @@ function isInvalidSignedQuery(error: unknown): boolean {
     error.status === "BAD_REQUEST" &&
     error.body?.error === "invalid_signature"
   );
+}
+
+async function withRefusalDescribed<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    const description: unknown =
+      error instanceof APIError ? error.body?.error_description : undefined;
+    if (typeof description === "string") {
+      throw new Error(description, { cause: error });
+    }
+    throw error;
+  }
 }
 
 export class PostgresBetterAuthSource implements BetterAuthSource {
@@ -477,12 +488,9 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
   }
 
   async replaceClientJwks(clientId: string, jwks: ClientJwks): Promise<void> {
-    await this.auth.api.insaengReplaceClientJwks({ body: { clientId, jwks } });
-  }
-
-  clientJwksRefusal(jwks: ClientJwks): string | null {
-    const checked = validatePublicClientJwks(jwks);
-    return checked.valid ? null : checked.error;
+    await withRefusalDescribed(() =>
+      this.auth.api.insaengReplaceClientJwks({ body: { clientId, jwks } }),
+    );
   }
 
   async signAccessToken(
@@ -558,9 +566,11 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
     clientId: string,
     registration: BetterAuthOAuthClientRegistration,
   ): Promise<void> {
-    await this.asSystem((headers) =>
-      requestedClientId.run(clientId, () =>
-        this.auth.api.adminCreateOAuthClient({ headers, body: registration }),
+    await withRefusalDescribed(() =>
+      this.asSystem((headers) =>
+        requestedClientId.run(clientId, () =>
+          this.auth.api.adminCreateOAuthClient({ headers, body: registration }),
+        ),
       ),
     );
   }
@@ -569,11 +579,13 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
     clientId: string,
     update: BetterAuthOAuthClientUpdate,
   ): Promise<void> {
-    await this.asSystem((headers) =>
-      this.auth.api.adminUpdateOAuthClient({
-        headers,
-        body: { client_id: clientId, update },
-      }),
+    await withRefusalDescribed(() =>
+      this.asSystem((headers) =>
+        this.auth.api.adminUpdateOAuthClient({
+          headers,
+          body: { client_id: clientId, update },
+        }),
+      ),
     );
   }
 
