@@ -5,7 +5,7 @@ import type {
   DiscoveryMetadata,
 } from "../../domain/auth-endpoints/auth-endpoint-entity.js";
 import type { AuthEndpointsRepo } from "../../domain/auth-endpoints/auth-endpoints-repo.js";
-import type { BetterAuthSource } from "../sources/better-auth/better-auth-source.js";
+import type { BetterAuthHttpSource } from "../sources/better-auth/better-auth-http-source.js";
 import { InsaengPluginSource } from "../sources/better-auth/insaeng-plugin-source.js";
 
 const servedEndpoints: readonly AuthEndpoint[] = [
@@ -150,12 +150,7 @@ function normalizedResponse(
 }
 
 export class BetterAuthEndpointsRepo implements AuthEndpointsRepo {
-  constructor(
-    private readonly source: Pick<
-      BetterAuthSource,
-      "handler" | "authServerMetadata" | "openIdConfiguration"
-    >,
-  ) {}
+  constructor(private readonly source: BetterAuthHttpSource) {}
 
   endpoints(): readonly AuthEndpoint[] {
     return servedEndpoints;

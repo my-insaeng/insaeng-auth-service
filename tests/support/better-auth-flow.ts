@@ -4,7 +4,15 @@ import { makeSignature } from "better-auth/crypto";
 import { UnsecuredJWT } from "jose";
 import pg from "pg";
 import { afterAll, vi } from "vitest";
+import { PostgresBetterAuthHttpSource } from "../../src/data/sources/better-auth/better-auth-http-source.js";
+import {
+  type BetterAuthInstanceSource,
+  PostgresBetterAuthInstanceSource,
+  type PostgresBetterAuthInstanceSourceOptions,
+} from "../../src/data/sources/better-auth/better-auth-instance-source.js";
+import { PostgresBetterAuthKeysSource } from "../../src/data/sources/better-auth/better-auth-keys-source.js";
 import { PostgresBetterAuthSource } from "../../src/data/sources/better-auth/better-auth-source.js";
+import { PostgresBetterAuthTokenSignerSource } from "../../src/data/sources/better-auth/better-auth-token-signer-source.js";
 import { PostgresPrincipalRolesSource } from "../../src/data/sources/db/principal-roles-source.js";
 import { PostgresDbSource } from "../../src/data/sources/db/db-source.js";
 import { NodePgMigrationSource } from "../../src/data/sources/db/migration-source.js";
@@ -33,11 +41,32 @@ export async function migratedPool(): Promise<pg.Pool> {
   return pool;
 }
 
-export async function migratedBetterAuthSource(
+export interface BetterAuthSources {
+  instance: PostgresBetterAuthInstanceSource;
+  source: PostgresBetterAuthSource;
+  http: PostgresBetterAuthHttpSource;
+  keys: PostgresBetterAuthKeysSource;
+  signer: PostgresBetterAuthTokenSignerSource;
+}
+
+export function betterAuthSources(
+  options: PostgresBetterAuthInstanceSourceOptions,
+): BetterAuthSources {
+  const instance = new PostgresBetterAuthInstanceSource(options);
+  return {
+    instance,
+    source: new PostgresBetterAuthSource(instance),
+    http: new PostgresBetterAuthHttpSource(instance),
+    keys: new PostgresBetterAuthKeysSource(instance),
+    signer: new PostgresBetterAuthTokenSignerSource(instance),
+  };
+}
+
+export async function migratedBetterAuth(
   pool?: pg.Pool,
-): Promise<PostgresBetterAuthSource> {
+): Promise<BetterAuthSources> {
   const sourcePool = pool ?? (await migratedPool());
-  return new PostgresBetterAuthSource({
+  return betterAuthSources({
     pool: sourcePool,
     principalRoles: new PostgresPrincipalRolesSource(
       new PostgresDbSource({ pool: sourcePool }),
@@ -94,10 +123,14 @@ function googleIdToken(email: string): string {
 }
 
 export class BetterAuthFlow {
-  constructor(private readonly source: PostgresBetterAuthSource) {}
+  private readonly http: PostgresBetterAuthHttpSource;
+
+  constructor(private readonly instance: BetterAuthInstanceSource) {
+    this.http = new PostgresBetterAuthHttpSource(instance);
+  }
 
   async sessionHeaders(userId: string): Promise<Headers> {
-    const context = await this.source.auth.$context;
+    const context = await this.instance.auth.$context;
     const session = await context.internalAdapter.createSession(userId);
     const signature = await makeSignature(session.token, context.secret);
     const value = encodeURIComponent(`${session.token}.${signature}`);
@@ -108,7 +141,7 @@ export class BetterAuthFlow {
   }
 
   async createUser(id: string = randomUUID()): Promise<string> {
-    const { adapter } = await this.source.auth.$context;
+    const { adapter } = await this.instance.auth.$context;
     await adapter.create({
       model: "user",
       data: {
@@ -128,15 +161,16 @@ export class BetterAuthFlow {
     client: PublicFlowClient,
     name: string,
   ): Promise<void> {
-    const { defaultSystemUserId, requestedClientId } = PostgresBetterAuthSource;
+    const { defaultSystemUserId, requestedClientId } =
+      PostgresBetterAuthInstanceSource;
     await this.createUser(defaultSystemUserId);
     const headers = await this.sessionHeaders(defaultSystemUserId);
-    await this.source.auth.api.adminCreateOAuthResource({
+    await this.instance.auth.api.adminCreateOAuthResource({
       headers,
       body: { identifier: client.resource },
     });
     await requestedClientId.run(client.clientId, () =>
-      this.source.auth.api.adminCreateOAuthClient({
+      this.instance.auth.api.adminCreateOAuthClient({
         headers,
         body: {
           client_name: name,
@@ -153,7 +187,7 @@ export class BetterAuthFlow {
   }
 
   async requestToken(form: Record<string, string>): Promise<TokenResponse> {
-    const response = await this.source.handler(
+    const response = await this.http.handler(
       new Request(`${flowBaseUrl}/api/auth/oauth2/token`, {
         method: "POST",
         headers: {
@@ -234,7 +268,7 @@ export class BetterAuthFlow {
     clientAuth: Record<string, string> = {},
   ): Promise<TokenResponse> {
     const authorization = pkceAuthorization(client);
-    const authorize = await this.source.handler(
+    const authorize = await this.http.handler(
       new Request(
         `${flowBaseUrl}/api/auth/oauth2/authorize?${authorization.query.toString()}`,
         { headers: await this.sessionHeaders(userId), redirect: "manual" },

@@ -5,12 +5,12 @@ import type { DiscoveryMetadata } from "../../../src/domain/auth-endpoints/auth-
 import {
   BetterAuthFlow,
   flowBaseUrl,
-  migratedBetterAuthSource,
+  migratedBetterAuth,
 } from "../../support/better-auth-flow.js";
 
-const source = await migratedBetterAuthSource();
-const repo = new BetterAuthEndpointsRepo(source);
-const flow = new BetterAuthFlow(source);
+const { instance, http } = await migratedBetterAuth();
+const repo = new BetterAuthEndpointsRepo(http);
+const flow = new BetterAuthFlow(instance);
 const client = {
   clientId: "notes-web",
   redirectUri: "http://127.0.0.1:8765/callback",
@@ -54,7 +54,7 @@ async function signedInHeaders(): Promise<{
 }
 
 async function ageSessionsOf(userId: string): Promise<void> {
-  const { adapter } = await source.auth.$context;
+  const { adapter } = await instance.auth.$context;
   await adapter.updateMany({
     model: "session",
     where: [{ field: "userId", value: userId }],

@@ -7,11 +7,11 @@ import { BetterAuthTokenMinterRepo } from "../../../src/data/tokens/token-minter
 import type { AccessTokenClaims } from "../../../src/domain/tokens/token-entity.js";
 import {
   flowBaseUrl,
-  migratedBetterAuthSource,
+  migratedBetterAuth,
 } from "../../support/better-auth-flow.js";
 
-const source = await migratedBetterAuthSource();
-const repo = new BetterAuthTokenMinterRepo(source);
+const { http, keys: keysSource, signer } = await migratedBetterAuth();
+const repo = new BetterAuthTokenMinterRepo(signer);
 
 const authzDir = fileURLToPath(new URL("../../../authz", import.meta.url));
 const notesAudience = "https://notes.apps.example.test";
@@ -28,7 +28,7 @@ const aliceClaims: AccessTokenClaims = {
 async function verifyAtNotes(token: string) {
   const { verifyAccessToken } = createAuthDomain(
     createAuthData({
-      keys: createLocalJWKSet(await source.getJwks()),
+      keys: createLocalJWKSet(await keysSource.getJwks()),
       issuer: flowBaseUrl,
       audience: notesAudience,
       authzDir,
@@ -38,7 +38,7 @@ async function verifyAtNotes(token: string) {
 }
 
 function postOverHttp(body: unknown): Promise<Response> {
-  return source.handler(
+  return http.handler(
     new Request(`${flowBaseUrl}/api/auth/insaeng/sign-access-token`, {
       method: "POST",
       headers: { "content-type": "application/json", origin: flowBaseUrl },
@@ -59,7 +59,7 @@ describe("BetterAuthTokenMinterRepo", () => {
     });
 
     const header = decodeProtectedHeader(token);
-    const { keys } = await source.getJwks();
+    const { keys } = await keysSource.getJwks();
     expect(header).toMatchObject({ typ: "at+jwt", alg: "EdDSA" });
     expect(keys.map((key) => key.kid)).toContain(header.kid);
   });

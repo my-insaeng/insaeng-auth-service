@@ -4,12 +4,12 @@ import type {
   BearerVerifyInput,
   BearerVerifyRepo,
 } from "../../domain/gate/bearer-verify-repo.js";
-import type { BetterAuthSource } from "../sources/better-auth/better-auth-source.js";
+import type { BetterAuthKeysSource } from "../sources/better-auth/better-auth-keys-source.js";
 
 type AudienceAuthRepo = AuthData["authRepo"];
 
 export interface LocalBearerVerifyRepoOptions {
-  source: Pick<BetterAuthSource, "getVerificationKey">;
+  source: Pick<BetterAuthKeysSource, "getVerificationKey">;
   issuer: string;
   authzDir: string;
 }

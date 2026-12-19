@@ -3,7 +3,7 @@ import { ProviderRegistryStoreRepo } from "../../../src/data/registry/registry-s
 import { PostgresDbSource } from "../../../src/data/sources/db/db-source.js";
 import { ClientChangeRefused } from "../../../src/domain/registry/registry-entity.js";
 import {
-  migratedBetterAuthSource,
+  migratedBetterAuth,
   migratedPool,
 } from "../../support/better-auth-flow.js";
 import {
@@ -14,7 +14,7 @@ import {
 import { describeRegistryStoreRepoContract } from "../../support/registry/registry-store-repo-contract.js";
 
 const pool = await migratedPool();
-const source = await migratedBetterAuthSource(pool);
+const { source } = await migratedBetterAuth(pool);
 const repo = new ProviderRegistryStoreRepo(
   source,
   new PostgresDbSource({ pool }),

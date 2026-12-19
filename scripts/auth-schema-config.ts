@@ -1,6 +1,6 @@
 import { env } from "node:process";
 import pg from "pg";
-import { PostgresBetterAuthSource } from "../src/data/sources/better-auth/better-auth-source.js";
+import { PostgresBetterAuthInstanceSource } from "../src/data/sources/better-auth/better-auth-instance-source.js";
 import { PostgresDbSource } from "../src/data/sources/db/db-source.js";
 import { PostgresPrincipalRolesSource } from "../src/data/sources/db/principal-roles-source.js";
 
@@ -11,7 +11,7 @@ if (databaseUrl === undefined) {
 
 const pool = new pg.Pool({ connectionString: databaseUrl });
 
-export const auth = new PostgresBetterAuthSource({
+export const auth = new PostgresBetterAuthInstanceSource({
   pool,
   principalRoles: new PostgresPrincipalRolesSource(
     new PostgresDbSource({ pool }),

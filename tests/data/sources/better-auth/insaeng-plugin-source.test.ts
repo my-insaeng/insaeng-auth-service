@@ -1,19 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { beforeAll, describe, expect, it } from "vitest";
-import { PostgresBetterAuthSource } from "../../../../src/data/sources/better-auth/better-auth-source.js";
+import { PostgresBetterAuthInstanceSource } from "../../../../src/data/sources/better-auth/better-auth-instance-source.js";
 import { InsaengPluginSource } from "../../../../src/data/sources/better-auth/insaeng-plugin-source.js";
 import {
   BetterAuthFlow,
   flowBaseUrl,
-  migratedBetterAuthSource,
+  migratedBetterAuth,
   pkceAuthorization,
 } from "../../../support/better-auth-flow.js";
 
-const source = await migratedBetterAuthSource();
-const flow = new BetterAuthFlow(source);
-const { defaultSystemUserId, requestedClientId } = PostgresBetterAuthSource;
-const context = await source.auth.$context;
+const { instance, source, http } = await migratedBetterAuth();
+const flow = new BetterAuthFlow(instance);
+const { defaultSystemUserId, requestedClientId } =
+  PostgresBetterAuthInstanceSource;
+const context = await instance.auth.$context;
 
 const jobsClient = {
   clientId: "jobs-web",
@@ -44,7 +45,7 @@ async function signingKey(kid: string) {
 }
 
 function postOverHttp(path: string, body: unknown): Promise<Response> {
-  return source.handler(
+  return http.handler(
     new Request(`${flowBaseUrl}/api/auth/insaeng/${path}`, {
       method: "POST",
       headers: { "content-type": "application/json", origin: flowBaseUrl },
@@ -64,7 +65,7 @@ async function authorize(
       query.set(name, value);
     }
   }
-  return source.handler(
+  return http.handler(
     new Request(
       `${flowBaseUrl}/api/auth/oauth2/authorize?${query.toString()}`,
       {
@@ -84,12 +85,12 @@ const secondKey = await signingKey("jobs-web-2");
 
 beforeAll(async () => {
   const headers = await source.systemSessionHeaders();
-  await source.auth.api.adminCreateOAuthResource({
+  await instance.auth.api.adminCreateOAuthResource({
     headers,
     body: { identifier: jobsClient.resource },
   });
   await requestedClientId.run(jobsClient.clientId, () =>
-    source.auth.api.adminCreateOAuthClient({
+    instance.auth.api.adminCreateOAuthClient({
       headers,
       body: {
         token_endpoint_auth_method: "private_key_jwt",
@@ -127,12 +128,12 @@ describe("InsaengPluginSource", () => {
   it("lets the system session manage OAuth resources and clients", async () => {
     const headers = await source.systemSessionHeaders();
 
-    const resource = await source.auth.api.adminCreateOAuthResource({
+    const resource = await instance.auth.api.adminCreateOAuthResource({
       headers,
       body: { identifier: "https://notes.apps.example.test", name: "notes" },
     });
     const client = await requestedClientId.run("notes-web", () =>
-      source.auth.api.adminCreateOAuthClient({
+      instance.auth.api.adminCreateOAuthClient({
         headers,
         body: { redirect_uris: ["https://notes.apps.example.test/callback"] },
       }),

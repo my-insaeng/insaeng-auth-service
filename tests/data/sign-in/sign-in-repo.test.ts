@@ -1,6 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { BetterAuthSignInRepo } from "../../../src/data/sign-in/sign-in-repo.js";
-import type { PostgresBetterAuthSource } from "../../../src/data/sources/better-auth/better-auth-source.js";
 import {
   InvalidAuthorizationQuery,
   type SignInStart,
@@ -8,7 +7,8 @@ import {
 import {
   BetterAuthFlow,
   flowBaseUrl,
-  migratedBetterAuthSource,
+  type BetterAuthSources,
+  migratedBetterAuth,
   pkceAuthorization,
 } from "../../support/better-auth-flow.js";
 
@@ -18,17 +18,20 @@ const cli = {
   resource: "https://notes.apps.example.test",
 };
 
-let source: PostgresBetterAuthSource;
+let sources: BetterAuthSources;
 let repo: BetterAuthSignInRepo;
 
 beforeAll(async () => {
-  source = await migratedBetterAuthSource();
-  await new BetterAuthFlow(source).registerPublicClient(cli, "insaeng CLI");
-  repo = new BetterAuthSignInRepo(source);
+  sources = await migratedBetterAuth();
+  await new BetterAuthFlow(sources.instance).registerPublicClient(
+    cli,
+    "insaeng CLI",
+  );
+  repo = new BetterAuthSignInRepo(sources.source);
 });
 
 async function signedLoginQuery(): Promise<URLSearchParams> {
-  const authorize = await source.handler(
+  const authorize = await sources.http.handler(
     new Request(
       `${flowBaseUrl}/api/auth/oauth2/authorize?${pkceAuthorization(cli).query.toString()}`,
       { redirect: "manual" },

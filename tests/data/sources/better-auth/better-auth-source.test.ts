@@ -4,14 +4,14 @@ import { makeSignature } from "better-auth/crypto";
 import {
   decodeJwt,
   decodeProtectedHeader,
-  errors,
   exportJWK,
   generateKeyPair,
-  jwtVerify,
   SignJWT,
 } from "jose";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { PostgresBetterAuthHttpSource } from "../../../../src/data/sources/better-auth/better-auth-http-source.js";
+import { PostgresBetterAuthInstanceSource } from "../../../../src/data/sources/better-auth/better-auth-instance-source.js";
 import { PostgresBetterAuthSource } from "../../../../src/data/sources/better-auth/better-auth-source.js";
 import { PostgresPrincipalRolesSource } from "../../../../src/data/sources/db/principal-roles-source.js";
 import { PostgresDbSource } from "../../../../src/data/sources/db/db-source.js";
@@ -39,17 +39,13 @@ async function migratedDatabase(): Promise<string> {
 }
 
 const migratedDatabaseUrl = await migratedDatabase();
-const rotatingDatabaseUrl = await migratedDatabase();
 const emptyDatabaseUrl = await freshDatabase();
 
 const baseUrl = "https://auth.apps.example.test";
 
 const migratedPool = new pg.Pool({ connectionString: migratedDatabaseUrl });
-const rotatingPool = new pg.Pool({ connectionString: rotatingDatabaseUrl });
 const emptyPool = new pg.Pool({ connectionString: emptyDatabaseUrl });
-afterAll(() =>
-  Promise.all([migratedPool.end(), rotatingPool.end(), emptyPool.end()]),
-);
+afterAll(() => Promise.all([migratedPool.end(), emptyPool.end()]));
 
 const options = {
   baseUrl,
@@ -59,15 +55,18 @@ const options = {
   cookieDomain: "apps.example.test",
 };
 
-const source = new PostgresBetterAuthSource({
+const instance = new PostgresBetterAuthInstanceSource({
   ...options,
   pool: migratedPool,
   principalRoles: new PostgresPrincipalRolesSource(
     new PostgresDbSource({ pool: migratedPool }),
   ),
 });
-const { defaultSystemUserId, requestedClientId } = PostgresBetterAuthSource;
-const context = await source.auth.$context;
+const source = new PostgresBetterAuthSource(instance);
+const http = new PostgresBetterAuthHttpSource(instance);
+const { defaultSystemUserId, requestedClientId } =
+  PostgresBetterAuthInstanceSource;
+const context = await instance.auth.$context;
 const tokenEndpoint = `${baseUrl}/api/auth/oauth2/token`;
 const notesResource = "https://notes.apps.example.test";
 const cliRedirectUri = "http://127.0.0.1:8765/callback";
@@ -100,7 +99,7 @@ async function createUser(id: string): Promise<void> {
 }
 
 function requestToken(form: Record<string, string>): Promise<Response> {
-  return source.handler(
+  return http.handler(
     new Request(tokenEndpoint, {
       method: "POST",
       headers: {
@@ -113,7 +112,7 @@ function requestToken(form: Record<string, string>): Promise<Response> {
 }
 
 async function createDeviceClient(): Promise<string> {
-  const client = await source.auth.api.adminCreateOAuthClient({
+  const client = await instance.auth.api.adminCreateOAuthClient({
     headers: systemHeaders,
     body: {
       application_type: "native",
@@ -130,7 +129,7 @@ async function createDeviceClient(): Promise<string> {
 async function requestDeviceCode(
   clientId: string,
 ): Promise<Record<string, string>> {
-  const response = await source.handler(
+  const response = await http.handler(
     new Request(`${baseUrl}/api/auth/device/code`, {
       method: "POST",
       headers: {
@@ -149,14 +148,14 @@ async function requestDeviceCode(
 
 async function approveDevice(userCode: string, userId: string) {
   const headers = await sessionHeaders(userId);
-  await source.handler(
+  await http.handler(
     new Request(
       `${baseUrl}/api/auth/device?${new URLSearchParams({ user_code: userCode }).toString()}`,
       { headers },
     ),
   );
   headers.set("content-type", "application/json");
-  return source.handler(
+  return http.handler(
     new Request(`${baseUrl}/api/auth/device/approve`, {
       method: "POST",
       headers,
@@ -196,7 +195,7 @@ async function signInThroughCli(userId: string) {
     code_challenge_method: "S256",
     resource: notesResource,
   });
-  const authorize = await source.handler(
+  const authorize = await http.handler(
     new Request(`${baseUrl}/api/auth/oauth2/authorize?${query.toString()}`, {
       headers: browserHeaders,
       redirect: "manual",
@@ -243,7 +242,7 @@ async function signedLoginQuery(): Promise<URLSearchParams> {
     redirectUri: cliRedirectUri,
     resource: notesResource,
   });
-  const authorize = await source.handler(
+  const authorize = await http.handler(
     new Request(`${baseUrl}/api/auth/oauth2/authorize?${query.toString()}`, {
       redirect: "manual",
     }),
@@ -268,12 +267,12 @@ beforeAll(async () => {
   personId = randomUUID();
   await createUser(personId);
   systemHeaders = await sessionHeaders(defaultSystemUserId);
-  await source.auth.api.adminCreateOAuthResource({
+  await instance.auth.api.adminCreateOAuthResource({
     headers: systemHeaders,
     body: { identifier: notesResource, name: "notes" },
   });
   await requestedClientId.run(cliClientId, () =>
-    source.auth.api.adminCreateOAuthClient({
+    instance.auth.api.adminCreateOAuthClient({
       headers: systemHeaders,
       body: {
         application_type: "native",
@@ -290,9 +289,7 @@ beforeAll(async () => {
 
 describe("PostgresBetterAuthSource", () => {
   it("answers the ok route through its handler", async () => {
-    const response = await source.handler(
-      new Request(`${baseUrl}/api/auth/ok`),
-    );
+    const response = await http.handler(new Request(`${baseUrl}/api/auth/ok`));
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ ok: true });
@@ -307,7 +304,7 @@ describe("PostgresBetterAuthSource", () => {
     const headers = await sessionHeaders("session-reader");
 
     const { session, setCookies } = await source.getSessionWithCookies(headers);
-    const response = await source.handler(
+    const response = await http.handler(
       new Request(`${baseUrl}/api/auth/get-session`, { headers }),
     );
 
@@ -344,72 +341,9 @@ describe("PostgresBetterAuthSource", () => {
     });
   });
 
-  it("serves a JWKS from the migrated jwks table", async () => {
-    const jwks = await source.getJwks();
-
-    expect(jwks.keys).toEqual([
-      expect.objectContaining({ kty: "OKP", crv: "Ed25519" }),
-    ]);
-  });
-
-  it("verifies a token it signed with the key from its JWKS", async () => {
-    const token = await source.signAccessToken(
-      { sub: "alice", aud: notesResource, roles: [] },
-      300,
-    );
-
-    const { payload } = await jwtVerify(token, (header, flattened) =>
-      source.getVerificationKey(header, flattened),
-    );
-
-    expect(payload).toMatchObject({ sub: "alice", aud: notesResource });
-  });
-
-  it("finds no verification key for an unknown kid", async () => {
-    const { privateKey } = await generateKeyPair("EdDSA");
-    const token = await new SignJWT({ sub: "mallory" })
-      .setProtectedHeader({ alg: "EdDSA", kid: "unknown-kid" })
-      .sign(privateKey);
-
-    await expect(
-      jwtVerify(token, (header, flattened) =>
-        source.getVerificationKey(header, flattened),
-      ),
-    ).rejects.toBeInstanceOf(errors.JWKSNoMatchingKey);
-  });
-
-  it("stops verifying a token a few minutes after its key leaves the JWKS", async () => {
-    const rotatingSource = new PostgresBetterAuthSource({
-      ...options,
-      pool: rotatingPool,
-      principalRoles: new PostgresPrincipalRolesSource(
-        new PostgresDbSource({ pool: rotatingPool }),
-      ),
-    });
-    const token = await rotatingSource.signAccessToken(
-      { sub: "alice", aud: notesResource, roles: [] },
-      60 * 60,
-    );
-    const verify = () =>
-      jwtVerify(token, (header, flattened) =>
-        rotatingSource.getVerificationKey(header, flattened),
-      );
-    await verify();
-
-    await rotatingPool.query("DELETE FROM jwks");
-    vi.useFakeTimers({ toFake: ["Date"] });
-    try {
-      vi.setSystemTime(Date.now() + 10 * 60 * 1000);
-
-      await expect(verify()).rejects.toBeInstanceOf(errors.JWKSNoMatchingKey);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it("refuses to create a resource for a user who is not the system user", async () => {
     await expect(
-      source.auth.api.adminCreateOAuthResource({
+      instance.auth.api.adminCreateOAuthResource({
         headers: await sessionHeaders(personId),
         body: { identifier: "https://other.apps.example.test" },
       }),
@@ -418,7 +352,7 @@ describe("PostgresBetterAuthSource", () => {
 
   it("creates a new system session for an admin call after the last one is deleted", async () => {
     const last = await source.getSession(await source.systemSessionHeaders());
-    const { internalAdapter } = await source.auth.$context;
+    const { internalAdapter } = await instance.auth.$context;
     await internalAdapter.deleteSession(last?.session.token ?? "");
 
     await expect(source.listOAuthResources()).resolves.toEqual(
@@ -454,14 +388,14 @@ describe("PostgresBetterAuthSource", () => {
       resource: notesResource,
     });
     query.set("prompt", "consent");
-    const authorize = await source.handler(
+    const authorize = await http.handler(
       new Request(`${baseUrl}/api/auth/oauth2/authorize?${query.toString()}`, {
         headers: browserHeaders,
         redirect: "manual",
       }),
     );
 
-    const consentPage = await source.handler(
+    const consentPage = await http.handler(
       new Request(new URL(authorize.headers.get("location") ?? "", baseUrl), {
         headers: browserHeaders,
         redirect: "manual",
@@ -483,7 +417,7 @@ describe("PostgresBetterAuthSource", () => {
     const signed = await signedLoginQuery();
     signed.set("redirect_uri", "https://attacker.example.test/callback");
 
-    const consentPage = await source.handler(
+    const consentPage = await http.handler(
       new Request(
         `${baseUrl}/api/auth/insaeng/consent-required?${signed.toString()}`,
         { redirect: "manual" },
@@ -513,7 +447,7 @@ describe("PostgresBetterAuthSource", () => {
     const userId = await createPerson();
     const { refreshToken } = await refreshTokenFor(userId);
 
-    await source.auth.api.banUser({
+    await instance.auth.api.banUser({
       headers: await sessionHeaders(adminId),
       body: { userId },
     });
@@ -539,7 +473,7 @@ describe("PostgresBetterAuthSource", () => {
     const userId = await createPerson();
     const { refreshToken, browserHeaders } = await refreshTokenFor(userId);
 
-    const signOut = await source.handler(
+    const signOut = await http.handler(
       new Request(`${baseUrl}/api/auth/sign-out`, {
         method: "POST",
         headers: browserHeaders,
@@ -581,7 +515,7 @@ describe("PostgresBetterAuthSource", () => {
       use: "sig",
     };
     await requestedClientId.run("notes-service", () =>
-      source.auth.api.adminCreateOAuthClient({
+      instance.auth.api.adminCreateOAuthClient({
         headers: systemHeaders,
         body: {
           token_endpoint_auth_method: "private_key_jwt",
@@ -666,13 +600,15 @@ describe("PostgresBetterAuthSource", () => {
   });
 
   it("refuses requests while its tables are missing", async () => {
-    const unmigrated = new PostgresBetterAuthSource({
-      ...options,
-      pool: emptyPool,
-      principalRoles: new PostgresPrincipalRolesSource(
-        new PostgresDbSource({ pool: emptyPool }),
-      ),
-    });
+    const unmigrated = new PostgresBetterAuthSource(
+      new PostgresBetterAuthInstanceSource({
+        ...options,
+        pool: emptyPool,
+        principalRoles: new PostgresPrincipalRolesSource(
+          new PostgresDbSource({ pool: emptyPool }),
+        ),
+      }),
+    );
 
     await expect(unmigrated.getSession(new Headers())).rejects.toThrow(
       "Database schema mismatch",

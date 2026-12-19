@@ -1,169 +1,19 @@
-import { AsyncLocalStorage } from "node:async_hooks";
-import { randomUUID } from "node:crypto";
-import {
-  oauthDeviceAuthorization,
-  oauthProvider,
-  oauthProviderAuthServerMetadata,
-  oauthProviderOpenIdConfigMetadata,
-} from "@better-auth/oauth-provider";
-import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
-import { admin, jwt, type UserWithRole } from "better-auth/plugins";
+import type { UserWithRole } from "better-auth/plugins";
 import {
-  createLocalJWKSet,
-  errors,
-  type CryptoKey,
-  type FlattenedJWSInput,
-  type JWSHeaderParameters,
-} from "jose";
-import type pg from "pg";
-import type { PrincipalRolesSource } from "../db/principal-roles-source.js";
-import {
-  type ClientJwks,
-  InsaengPluginSource,
-  type SignedAccessTokenClaims,
-} from "./insaeng-plugin-source.js";
+  type BetterAuth,
+  type BetterAuthInstanceSource,
+  PostgresBetterAuthInstanceSource,
+} from "./better-auth-instance-source.js";
+import type { ClientJwks } from "./insaeng-plugin-source.js";
 
-const secondsPerDay = 60 * 60 * 24;
 const userPageSize = 100;
-const accessTokenSeconds = 5 * 60;
-const verificationKeysMaxAgeMs = 5 * 60 * 1000;
+const { registryClientReference, requestedClientId } =
+  PostgresBetterAuthInstanceSource;
 
-const defaultSystemUserId = "insaeng-system";
-const registryClientReference = "insaeng-registry";
-const requestedClientId = new AsyncLocalStorage<string>();
-
-export interface BetterAuthSourceOptions {
-  pool: pg.Pool;
-  baseUrl: string;
-  secret: string;
-  googleClientId: string;
-  googleClientSecret: string;
-  cookieDomain: string;
-  principalRoles: PrincipalRolesSource;
-  systemUserId?: string;
-}
-
-interface AccessTokenClaimsInput {
-  user?: { id: string } | null;
-  client: { clientId: string };
-  resources?: string[];
-}
-
-function principalAccessTokenClaims(principalRoles: PrincipalRolesSource) {
-  return async ({ user, client, resources }: AccessTokenClaimsInput) => {
-    const app = resources?.length === 1 ? resources[0] : undefined;
-    if (app === undefined) {
-      return {};
-    }
-    const granted = await principalRoles.rolesFor(
-      user
-        ? { subjectKind: "user", subjectId: user.id, app }
-        : { subjectKind: "client", subjectId: client.clientId, app },
-    );
-    return { ...granted };
-  };
-}
-
-function createBetterAuth(config: BetterAuthSourceOptions) {
-  const systemUserId = config.systemUserId ?? defaultSystemUserId;
-  const isSystemUser = ({ user }: { user?: { id: string } }) =>
-    user?.id === systemUserId;
-
-  const auth = betterAuth({
-    baseURL: config.baseUrl,
-    secret: config.secret,
-    database: config.pool,
-    telemetry: { enabled: false },
-    trustedOrigins: [`https://*.${config.cookieDomain}`],
-    socialProviders: {
-      google: {
-        clientId: config.googleClientId,
-        clientSecret: config.googleClientSecret,
-      },
-    },
-    session: {
-      expiresIn: 7 * secondsPerDay,
-      updateAge: secondsPerDay,
-    },
-    advanced: {
-      disableOriginCheck: false,
-      useSecureCookies: true,
-      crossSubDomainCookies: { enabled: true, domain: config.cookieDomain },
-      defaultCookieAttributes: {
-        httpOnly: true,
-        secure: true,
-        sameSite: "lax",
-      },
-    },
-    databaseHooks: {
-      user: {
-        update: {
-          after: async (user): Promise<void> => {
-            if (user.banned !== true) {
-              return;
-            }
-            const { adapter } = await auth.$context;
-            await adapter.updateMany({
-              model: "oauthRefreshToken",
-              where: [
-                { field: "userId", value: user.id },
-                { field: "revoked", value: null },
-              ],
-              update: { revoked: new Date() },
-            });
-          },
-        },
-      },
-    },
-    plugins: [
-      admin(),
-      jwt({
-        jwks: {
-          keyPairConfig: { alg: "EdDSA", crv: "Ed25519" },
-          rotationInterval: 90 * secondsPerDay,
-          gracePeriod: 30 * secondsPerDay,
-        },
-        jwt: { issuer: config.baseUrl },
-        disableSettingJwtHeader: true,
-      }),
-      oauthProvider({
-        loginPage: "/login",
-        consentPage: `/api/auth${InsaengPluginSource.consentRequiredPath}`,
-        scopes: ["openid", "profile", "email", "offline_access", "service"],
-        grantTypes: [
-          "authorization_code",
-          "refresh_token",
-          "client_credentials",
-          "urn:ietf:params:oauth:grant-type:device_code",
-        ],
-        accessTokenExpiresIn: accessTokenSeconds,
-        m2mAccessTokenExpiresIn: accessTokenSeconds,
-        enforcePerClientResources: true,
-        clientPrivileges: isSystemUser,
-        resourcePrivileges: isSystemUser,
-        clientReference: () => registryClientReference,
-        generateClientId: () => requestedClientId.getStore() ?? randomUUID(),
-        extensions: [
-          {
-            claims: {
-              accessToken: principalAccessTokenClaims(config.principalRoles),
-            },
-          },
-        ],
-      }),
-      oauthDeviceAuthorization(),
-      new InsaengPluginSource({ systemUserId, issuer: config.baseUrl }),
-    ],
-  });
-  return auth;
-}
-
-export type BetterAuth = ReturnType<typeof createBetterAuth>;
 export type BetterAuthSession = NonNullable<
   Awaited<ReturnType<BetterAuth["api"]["getSession"]>>
 >;
-export type BetterAuthJwks = Awaited<ReturnType<BetterAuth["api"]["getJwks"]>>;
 export type BetterAuthUser = UserWithRole;
 export type BetterAuthUserChanges = Partial<
   Pick<BetterAuthUser, "role" | "banned" | "banReason" | "banExpires">
@@ -226,9 +76,6 @@ export interface BetterAuthOAuthResourceChanges {
 }
 
 export interface BetterAuthSource {
-  handler(request: Request): Promise<Response>;
-  authServerMetadata(request: Request): Promise<Response>;
-  openIdConfiguration(request: Request): Promise<Response>;
   signInSocial(
     signIn: BetterAuthSocialSignIn,
   ): Promise<BetterAuthRedirect | null>;
@@ -236,11 +83,6 @@ export interface BetterAuthSource {
   getSessionWithCookies(
     headers: Headers,
   ): Promise<BetterAuthSessionWithCookies>;
-  getJwks(): Promise<BetterAuthJwks>;
-  getVerificationKey(
-    header: JWSHeaderParameters,
-    token: FlattenedJWSInput,
-  ): Promise<CryptoKey>;
   findUserByEmail(email: string): Promise<BetterAuthUser | null>;
   findUserById(id: string): Promise<BetterAuthUser | null>;
   listUsers(): Promise<BetterAuthUser[]>;
@@ -255,10 +97,6 @@ export interface BetterAuthSource {
   revokeRefreshToken(id: string): Promise<void>;
   findOAuthClients(clientIds: string[]): Promise<BetterAuthOAuthClient[]>;
   replaceClientJwks(clientId: string, jwks: ClientJwks): Promise<void>;
-  signAccessToken(
-    claims: SignedAccessTokenClaims,
-    lifetimeSeconds: number,
-  ): Promise<string>;
   listOAuthResources(): Promise<BetterAuthOAuthResource[]>;
   findOAuthResource(
     identifier: string,
@@ -307,27 +145,10 @@ async function withRefusalDescribed<T>(call: () => Promise<T>): Promise<T> {
 }
 
 export class PostgresBetterAuthSource implements BetterAuthSource {
-  static readonly defaultSystemUserId = defaultSystemUserId;
-  static readonly requestedClientId = requestedClientId;
+  private readonly auth: BetterAuth;
 
-  readonly auth: BetterAuth;
-  private verificationKeys = createLocalJWKSet({ keys: [] });
-  private verificationKeysFetchedAt = Number.NEGATIVE_INFINITY;
-
-  constructor(options: BetterAuthSourceOptions) {
-    this.auth = createBetterAuth(options);
-  }
-
-  handler(request: Request): Promise<Response> {
-    return this.auth.handler(request);
-  }
-
-  authServerMetadata(request: Request): Promise<Response> {
-    return oauthProviderAuthServerMetadata(this.auth)(request);
-  }
-
-  openIdConfiguration(request: Request): Promise<Response> {
-    return oauthProviderOpenIdConfigMetadata(this.auth)(request);
+  constructor(instance: BetterAuthInstanceSource) {
+    this.auth = instance.auth;
   }
 
   async signInSocial(
@@ -362,36 +183,6 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
     const { headers: responseHeaders, response } =
       await this.auth.api.getSession({ headers, returnHeaders: true });
     return { session: response, setCookies: responseHeaders.getSetCookie() };
-  }
-
-  getJwks(): Promise<BetterAuthJwks> {
-    return this.auth.api.getJwks();
-  }
-
-  async getVerificationKey(
-    header: JWSHeaderParameters,
-    token: FlattenedJWSInput,
-  ): Promise<CryptoKey> {
-    if (
-      Date.now() - this.verificationKeysFetchedAt >=
-      verificationKeysMaxAgeMs
-    ) {
-      await this.refetchVerificationKeys();
-    }
-    try {
-      return await this.verificationKeys(header, token);
-    } catch (error) {
-      if (!(error instanceof errors.JWKSNoMatchingKey)) {
-        throw error;
-      }
-      await this.refetchVerificationKeys();
-      return this.verificationKeys(header, token);
-    }
-  }
-
-  private async refetchVerificationKeys(): Promise<void> {
-    this.verificationKeys = createLocalJWKSet(await this.getJwks());
-    this.verificationKeysFetchedAt = Date.now();
   }
 
   async findUserByEmail(email: string): Promise<BetterAuthUser | null> {
@@ -491,16 +282,6 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
     await withRefusalDescribed(() =>
       this.auth.api.insaengReplaceClientJwks({ body: { clientId, jwks } }),
     );
-  }
-
-  async signAccessToken(
-    claims: SignedAccessTokenClaims,
-    lifetimeSeconds: number,
-  ): Promise<string> {
-    const { token } = await this.auth.api.insaengSignAccessToken({
-      body: { claims, lifetimeSeconds },
-    });
-    return token;
   }
 
   async listOAuthResources(): Promise<BetterAuthOAuthResource[]> {

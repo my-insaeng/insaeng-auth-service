@@ -7,21 +7,22 @@ import {
 } from "jose";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LocalBearerVerifyRepo } from "../../../src/data/authz-decisions/bearer-verify-repo.js";
-import { PostgresBetterAuthSource } from "../../../src/data/sources/better-auth/better-auth-source.js";
+import { PostgresBetterAuthInstanceSource } from "../../../src/data/sources/better-auth/better-auth-instance-source.js";
+import { PostgresBetterAuthTokenSignerSource } from "../../../src/data/sources/better-auth/better-auth-token-signer-source.js";
 import { PostgresPrincipalRolesSource } from "../../../src/data/sources/db/principal-roles-source.js";
 import { PostgresDbSource } from "../../../src/data/sources/db/db-source.js";
 import { BetterAuthTokenMinterRepo } from "../../../src/data/tokens/token-minter-repo.js";
 import type { AccessTokenClaims } from "../../../src/domain/tokens/token-entity.js";
 import {
   flowBaseUrl,
-  migratedBetterAuthSource,
+  migratedBetterAuth,
 } from "../../support/better-auth-flow.js";
 
-const source = await migratedBetterAuthSource();
-const minter = new BetterAuthTokenMinterRepo(source);
+const { instance, keys, signer } = await migratedBetterAuth();
+const minter = new BetterAuthTokenMinterRepo(signer);
 const authzDir = fileURLToPath(new URL("../../../authz", import.meta.url));
 const repo = new LocalBearerVerifyRepo({
-  source,
+  source: keys,
   issuer: flowBaseUrl,
   authzDir,
 });
@@ -42,9 +43,11 @@ function mint(claims: AccessTokenClaims = aliceClaims): Promise<string> {
   return minter.mint({ claims, lifetimeSeconds });
 }
 
-function sourceWithIssuer(baseUrl: string): PostgresBetterAuthSource {
-  const pool = source.auth.options.database;
-  return new PostgresBetterAuthSource({
+function signerWithIssuer(
+  baseUrl: string,
+): PostgresBetterAuthTokenSignerSource {
+  const pool = instance.auth.options.database;
+  const otherIssuer = new PostgresBetterAuthInstanceSource({
     pool,
     principalRoles: new PostgresPrincipalRolesSource(
       new PostgresDbSource({ pool }),
@@ -55,6 +58,7 @@ function sourceWithIssuer(baseUrl: string): PostgresBetterAuthSource {
     googleClientSecret: "google-client-secret",
     cookieDomain: "apps.example.test",
   });
+  return new PostgresBetterAuthTokenSignerSource(otherIssuer);
 }
 
 async function forgedToken(kid: string): Promise<string> {
@@ -130,7 +134,7 @@ describe("LocalBearerVerifyRepo", () => {
 
   it("rejects a token from another issuer signed with the same keys", async () => {
     const token = await new BetterAuthTokenMinterRepo(
-      sourceWithIssuer("https://other.apps.example.test"),
+      signerWithIssuer("https://other.apps.example.test"),
     ).mint({ claims: aliceClaims, lifetimeSeconds });
 
     expect(decodeJwt(token).iss).toBe("https://other.apps.example.test");
@@ -140,7 +144,7 @@ describe("LocalBearerVerifyRepo", () => {
   });
 
   it("rejects a token signed with auth's keys that is not an at+jwt", async () => {
-    const { token } = await source.auth.api.signJWT({
+    const { token } = await instance.auth.api.signJWT({
       body: { payload: { ...aliceClaims, iss: flowBaseUrl } },
     });
 
