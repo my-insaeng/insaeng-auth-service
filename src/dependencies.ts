@@ -100,6 +100,7 @@ export function createDependencies(
     cookieDomain: config.cookieDomain,
     principalRoles: principalRolesSource,
   });
+  const jsonFileSource = new FsJsonFileSource();
   const signInRepo = new BetterAuthSignInRepo(betterAuth);
   const usersRepo = new BetterAuthUsersRepo(betterAuth);
   const sessionsRepo = new BetterAuthSessionsRepo(betterAuth);
@@ -112,7 +113,7 @@ export function createDependencies(
   const registryStoreRepo = new ProviderRegistryStoreRepo(betterAuth, db);
   const registryStatusRepo = new InMemoryRegistryStatusRepo();
   const declaredRegistryRepo = new FileDeclaredRegistryRepo(
-    new FsJsonFileSource(),
+    jsonFileSource,
     registryPath,
   );
   const bearerVerifyRepo = new LocalBearerVerifyRepo({
