@@ -171,6 +171,42 @@ function sessionCookieWithNotesRole(): Promise<string> {
   });
 }
 
+const notesCli = {
+  clientId: "notes-cli",
+  redirectUri: "http://127.0.0.1/callback",
+  resource: notesIdentity,
+};
+
+function notesWithCliRegistry(): Promise<string> {
+  return writeRegistry({
+    apps: [declaredNotes],
+    clients: [
+      {
+        name: notesCli.clientId,
+        type: "public",
+        redirectUris: [notesCli.redirectUri],
+        grantTypes: ["authorization_code", "refresh_token"],
+        apps: [declaredNotes.name],
+      },
+    ],
+  });
+}
+
+function notesReaderSignedInThroughCli() {
+  return withProvider(async ({ instance }, db) => {
+    const flow = new BetterAuthFlow(instance);
+    const userId = await flow.createUser();
+    await new PostgresGrantsRepo(db).add({
+      userId,
+      app: notesIdentity,
+      role: "reader",
+    });
+    const cookie = (await flow.sessionHeaders(userId)).get("cookie") ?? "";
+    const { body } = await flow.signInWithPkce(userId, notesCli);
+    return { userId, cookie, providerToken: body.access_token ?? "" };
+  });
+}
+
 describe("main", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -375,6 +411,49 @@ describe("main", () => {
     );
     expect(protectedHeader.alg).toBe("EdDSA");
     expect(payload.roles).toEqual(["reader"]);
+    await service.stop();
+  });
+
+  it("gives a provider token the gate token's claims for the same user and app", async () => {
+    const service = await main(env, {
+      registryPath: await notesWithCliRegistry(),
+    });
+    const baseUrl = `http://localhost:${String(service.port)}`;
+    const { userId, cookie, providerToken } =
+      await notesReaderSignedInThroughCli();
+    const response = await fetch(`${baseUrl}/verify`, {
+      headers: {
+        "X-Forwarded-Host": notesHost,
+        "X-Forwarded-Method": "GET",
+        Accept: "application/json",
+        Cookie: cookie,
+      },
+    });
+    const gateToken = /^Bearer (.+)$/.exec(
+      response.headers.get("authorization") ?? "",
+    )?.[1];
+    const jwks = createRemoteJWKSet(new URL(`${baseUrl}/api/auth/jwks`));
+    const verified = { issuer: env.BASE_URL, audience: notesIdentity };
+    const gate = await jwtVerify(gateToken ?? "", jwks, verified);
+    const provider = await jwtVerify(providerToken, jwks, verified);
+
+    expect(gate.payload).toMatchObject({
+      sub: userId,
+      aud: notesIdentity,
+      roles: ["reader"],
+      email: `${userId}@example.test`,
+      name: userId,
+    });
+    expect(provider.payload).toMatchObject({
+      sub: userId,
+      client_id: notesCli.clientId,
+      roles: gate.payload.roles,
+      email: gate.payload.email,
+      name: gate.payload.name,
+    });
+    expect(provider.payload.aud).toEqual(
+      expect.arrayContaining([notesIdentity]),
+    );
     await service.stop();
   });
 

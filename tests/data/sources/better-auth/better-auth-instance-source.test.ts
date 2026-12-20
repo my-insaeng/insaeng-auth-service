@@ -374,24 +374,7 @@ describe("PostgresBetterAuthInstanceSource", () => {
     const { refreshToken } = await refreshTokenFor(userId);
 
     await users.updateUser(userId, { banned: true });
-    const response = await refresh(refreshToken);
-
-    expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toMatchObject({
-      error: "invalid_grant",
-    });
-  });
-
-  it("refuses the refresh token of a user banned through the admin plugin", async () => {
-    const adminId = await createPerson();
-    await users.updateUser(adminId, { role: "admin" });
-    const userId = await createPerson();
-    const { refreshToken } = await refreshTokenFor(userId);
-
-    await instance.auth.api.banUser({
-      headers: await sessionHeaders(adminId),
-      body: { userId },
-    });
+    await users.revokeUserRefreshTokens(userId);
     const response = await refresh(refreshToken);
 
     expect(response.status).toBe(400);

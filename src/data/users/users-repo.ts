@@ -55,6 +55,7 @@ export class BetterAuthUsersRepo implements UsersRepo {
     }
     await this.update(id, { banned: true, banExpires: null });
     await this.source.deleteUserSessions(id);
+    await this.source.revokeUserRefreshTokens(id);
   }
 
   private async update(
