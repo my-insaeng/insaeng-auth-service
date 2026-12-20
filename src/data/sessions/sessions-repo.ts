@@ -5,11 +5,11 @@ import type {
 import type { SessionsRepo } from "../../domain/sessions/sessions-repo.js";
 import type {
   BetterAuthSession,
-  BetterAuthSource,
-} from "../sources/better-auth/better-auth-source.js";
+  BetterAuthSignInSource,
+} from "../sources/better-auth/better-auth-sign-in-source.js";
 
 export class BetterAuthSessionsRepo implements SessionsRepo {
-  constructor(private readonly source: BetterAuthSource) {}
+  constructor(private readonly source: BetterAuthSignInSource) {}
 
   async findByCookieHeader(
     cookieHeader: string | undefined,

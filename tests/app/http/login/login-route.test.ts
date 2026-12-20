@@ -139,7 +139,7 @@ describe("LoginRoute with better-auth", () => {
   let app: OpenAPIHono;
 
   beforeAll(async () => {
-    const { instance, source, http } = await migratedBetterAuth();
+    const { instance, signIn, http } = await migratedBetterAuth();
     flow = new BetterAuthFlow(instance);
     await flow.registerPublicClient(cli, "insaeng CLI");
     app = new HonoHttpServer({
@@ -147,7 +147,7 @@ describe("LoginRoute with better-auth", () => {
       authentication: new RejectingAuthentication(),
       publicRoutes: [
         new LoginRoute(
-          new StartSignInUseCaseImpl(new BetterAuthSignInRepo(source), {
+          new StartSignInUseCaseImpl(new BetterAuthSignInRepo(signIn), {
             parentDomain: "apps.example.test",
             fallback: `${flowBaseUrl}/`,
           }),

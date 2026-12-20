@@ -39,7 +39,13 @@ import {
 } from "../../../support/registry/fake-repos.js";
 
 const pool = await migratedPool();
-const { instance, source, http } = await migratedBetterAuth(pool);
+const {
+  instance,
+  signIn,
+  users,
+  registry: registrySource,
+  http,
+} = await migratedBetterAuth(pool);
 const flow = new BetterAuthFlow(instance);
 const tokenEndpoint = `${flowBaseUrl}/api/auth/oauth2/token`;
 const cli = {
@@ -352,7 +358,7 @@ describe("AuthEndpointsRoute", () => {
   });
 
   it("refuses a Google callback whose state cookie is missing", async () => {
-    const started = await source.signInSocial({
+    const started = await signIn.signInSocial({
       provider: "google",
       callbackURL: "https://notes.apps.example.test/",
       errorCallbackURL: "https://notes.apps.example.test/",
@@ -444,7 +450,7 @@ describe("AuthEndpointsRoute", () => {
     const userId = await flow.createUser();
     const headers = await signedInBrowser(userId);
 
-    await new BetterAuthUsersRepo(source).setBanned(userId, true);
+    await new BetterAuthUsersRepo(users).setBanned(userId, true);
     const session = await getWith("/api/auth/get-session", headers);
     const token = await getWith("/api/auth/token", headers);
 
@@ -519,7 +525,7 @@ describe("AuthEndpointsRoute access-token roles", () => {
   }
 
   beforeAll(async () => {
-    const registry = new ProviderRegistryStoreRepo(source, db);
+    const registry = new ProviderRegistryStoreRepo(registrySource, db);
     const jwk = { ...(await exportJWK(publicKey)), kid: service.kid };
     await registry.upsertApp(notes);
     await registry.upsertApp(photos);

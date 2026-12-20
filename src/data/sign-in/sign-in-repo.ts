@@ -4,10 +4,10 @@ import {
   type SignInStart,
 } from "../../domain/sign-in/sign-in-entity.js";
 import type { SignInRepo } from "../../domain/sign-in/sign-in-repo.js";
-import type { BetterAuthSource } from "../sources/better-auth/better-auth-source.js";
+import type { BetterAuthSignInSource } from "../sources/better-auth/better-auth-sign-in-source.js";
 
 export class BetterAuthSignInRepo implements SignInRepo {
-  constructor(private readonly source: BetterAuthSource) {}
+  constructor(private readonly source: BetterAuthSignInSource) {}
 
   async start({
     provider,

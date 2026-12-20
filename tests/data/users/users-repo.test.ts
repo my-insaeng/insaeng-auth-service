@@ -3,7 +3,8 @@ import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import { PostgresBetterAuthInstanceSource } from "../../../src/data/sources/better-auth/better-auth-instance-source.js";
-import { PostgresBetterAuthSource } from "../../../src/data/sources/better-auth/better-auth-source.js";
+import { PostgresBetterAuthRegistrySource } from "../../../src/data/sources/better-auth/better-auth-registry-source.js";
+import { PostgresBetterAuthUsersSource } from "../../../src/data/sources/better-auth/better-auth-users-source.js";
 import { PostgresPrincipalRolesSource } from "../../../src/data/sources/db/principal-roles-source.js";
 import { PostgresDbSource } from "../../../src/data/sources/db/db-source.js";
 import { NodePgMigrationSource } from "../../../src/data/sources/db/migration-source.js";
@@ -40,7 +41,8 @@ const instance = new PostgresBetterAuthInstanceSource({
     new PostgresDbSource({ pool }),
   ),
 });
-const source = new PostgresBetterAuthSource(instance);
+const source = new PostgresBetterAuthUsersSource(instance);
+const registry = new PostgresBetterAuthRegistrySource(instance);
 const { internalAdapter } = await instance.auth.$context;
 const repo = new BetterAuthUsersRepo(source);
 
@@ -128,7 +130,7 @@ describe("BetterAuthUsersRepo", () => {
 
   it("marks only the internal system user as the system user", async () => {
     const created = await createUser();
-    await source.systemSessionHeaders();
+    await registry.systemSessionHeaders();
 
     await expect(
       repo.findById(PostgresBetterAuthInstanceSource.defaultSystemUserId),

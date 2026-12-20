@@ -14,7 +14,7 @@ import {
 import { describeRegistryStoreRepoContract } from "../../support/registry/registry-store-repo-contract.js";
 
 const pool = await migratedPool();
-const { source } = await migratedBetterAuth(pool);
+const { registry: source } = await migratedBetterAuth(pool);
 const repo = new ProviderRegistryStoreRepo(
   source,
   new PostgresDbSource({ pool }),

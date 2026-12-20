@@ -181,8 +181,8 @@ describe("main", () => {
     const service = await main(env, { registryPath: await notesRegistry() });
     await service.stop();
 
-    const apps = await withProvider(({ source }, db) =>
-      new ProviderRegistryStoreRepo(source, db).listApps(),
+    const apps = await withProvider(({ registry }, db) =>
+      new ProviderRegistryStoreRepo(registry, db).listApps(),
     );
     expect(apps).toContainEqual({
       identity: notesIdentity,
@@ -380,8 +380,8 @@ describe("main", () => {
 
   it("refuses /verify for an app stored after start because it serves the apps loaded at start", async () => {
     const service = await main(env);
-    await withProvider(({ source }, db) =>
-      new ProviderRegistryStoreRepo(source, db).upsertApp({
+    await withProvider(({ registry }, db) =>
+      new ProviderRegistryStoreRepo(registry, db).upsertApp({
         identity: notesIdentity,
         name: "notes",
         displayName: "Notes",

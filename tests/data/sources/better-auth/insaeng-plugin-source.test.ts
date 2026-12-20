@@ -10,7 +10,7 @@ import {
   pkceAuthorization,
 } from "../../../support/better-auth-flow.js";
 
-const { instance, source, http } = await migratedBetterAuth();
+const { instance, users, registry, http } = await migratedBetterAuth();
 const flow = new BetterAuthFlow(instance);
 const { defaultSystemUserId, requestedClientId } =
   PostgresBetterAuthInstanceSource;
@@ -84,7 +84,7 @@ const firstKey = await signingKey("jobs-web-1");
 const secondKey = await signingKey("jobs-web-2");
 
 beforeAll(async () => {
-  const headers = await source.systemSessionHeaders();
+  const headers = await registry.systemSessionHeaders();
   await instance.auth.api.adminCreateOAuthResource({
     headers,
     body: { identifier: jobsClient.resource },
@@ -107,7 +107,7 @@ beforeAll(async () => {
 
 describe("InsaengPluginSource", () => {
   it("creates a system user with no sign-in method", async () => {
-    const user = await source.findUserById(defaultSystemUserId);
+    const user = await users.findUserById(defaultSystemUserId);
     const accounts =
       await context.internalAdapter.findAccounts(defaultSystemUserId);
 
@@ -116,17 +116,19 @@ describe("InsaengPluginSource", () => {
   });
 
   it("creates a system session for the system user on each call", async () => {
-    const first = await source.systemSessionHeaders();
-    const second = await source.systemSessionHeaders();
+    const first = await registry.systemSessionHeaders();
+    const second = await registry.systemSessionHeaders();
 
     expect(second.get("cookie")).not.toBe(first.get("cookie"));
-    await expect(source.getSession(first)).resolves.toMatchObject({
+    await expect(
+      instance.auth.api.getSession({ headers: first }),
+    ).resolves.toMatchObject({
       user: { id: defaultSystemUserId },
     });
   });
 
   it("lets the system session manage OAuth resources and clients", async () => {
-    const headers = await source.systemSessionHeaders();
+    const headers = await registry.systemSessionHeaders();
 
     const resource = await instance.auth.api.adminCreateOAuthResource({
       headers,
@@ -153,7 +155,7 @@ describe("InsaengPluginSource", () => {
     );
     const refreshToken = signedIn.body.refresh_token ?? "";
 
-    await source.replaceClientJwks(jobsClient.clientId, {
+    await registry.replaceClientJwks(jobsClient.clientId, {
       keys: [secondKey.jwk],
     });
     const withOldKey = await flow.refresh(
@@ -180,13 +182,13 @@ describe("InsaengPluginSource", () => {
     };
 
     await expect(
-      source.replaceClientJwks(jobsClient.clientId, { keys: [privateJwk] }),
+      registry.replaceClientJwks(jobsClient.clientId, { keys: [privateJwk] }),
     ).rejects.toThrow("jwks must contain only public asymmetric keys");
   });
 
   it("refuses to replace the keys of an unknown client", async () => {
     await expect(
-      source.replaceClientJwks("unknown-client", { keys: [secondKey.jwk] }),
+      registry.replaceClientJwks("unknown-client", { keys: [secondKey.jwk] }),
     ).rejects.toMatchObject({ statusCode: 404 });
   });
 

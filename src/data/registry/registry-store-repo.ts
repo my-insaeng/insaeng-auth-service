@@ -13,8 +13,8 @@ import type {
   BetterAuthOAuthResource,
   BetterAuthOAuthResourceChanges,
   BetterAuthRegistryOAuthClient,
-  BetterAuthSource,
-} from "../sources/better-auth/better-auth-source.js";
+  BetterAuthRegistrySource,
+} from "../sources/better-auth/better-auth-registry-source.js";
 import type { DbSource } from "../sources/db/db-source.js";
 
 const appAccessTokenSeconds = 5 * 60;
@@ -158,7 +158,7 @@ function linkedApps(client: Client): string[] {
 
 export class ProviderRegistryStoreRepo implements RegistryStoreRepo {
   constructor(
-    private readonly betterAuth: BetterAuthSource,
+    private readonly betterAuth: BetterAuthRegistrySource,
     private readonly db: DbSource,
   ) {}
 

@@ -10,9 +10,12 @@ import {
   PostgresBetterAuthInstanceSource,
   type PostgresBetterAuthInstanceSourceOptions,
 } from "../../src/data/sources/better-auth/better-auth-instance-source.js";
+import { PostgresBetterAuthDevicesSource } from "../../src/data/sources/better-auth/better-auth-devices-source.js";
 import { PostgresBetterAuthKeysSource } from "../../src/data/sources/better-auth/better-auth-keys-source.js";
-import { PostgresBetterAuthSource } from "../../src/data/sources/better-auth/better-auth-source.js";
+import { PostgresBetterAuthRegistrySource } from "../../src/data/sources/better-auth/better-auth-registry-source.js";
+import { PostgresBetterAuthSignInSource } from "../../src/data/sources/better-auth/better-auth-sign-in-source.js";
 import { PostgresBetterAuthTokenSignerSource } from "../../src/data/sources/better-auth/better-auth-token-signer-source.js";
+import { PostgresBetterAuthUsersSource } from "../../src/data/sources/better-auth/better-auth-users-source.js";
 import { PostgresPrincipalRolesSource } from "../../src/data/sources/db/principal-roles-source.js";
 import { PostgresDbSource } from "../../src/data/sources/db/db-source.js";
 import { NodePgMigrationSource } from "../../src/data/sources/db/migration-source.js";
@@ -43,7 +46,10 @@ export async function migratedPool(): Promise<pg.Pool> {
 
 export interface BetterAuthSources {
   instance: PostgresBetterAuthInstanceSource;
-  source: PostgresBetterAuthSource;
+  signIn: PostgresBetterAuthSignInSource;
+  users: PostgresBetterAuthUsersSource;
+  devices: PostgresBetterAuthDevicesSource;
+  registry: PostgresBetterAuthRegistrySource;
   http: PostgresBetterAuthHttpSource;
   keys: PostgresBetterAuthKeysSource;
   signer: PostgresBetterAuthTokenSignerSource;
@@ -55,7 +61,10 @@ export function betterAuthSources(
   const instance = new PostgresBetterAuthInstanceSource(options);
   return {
     instance,
-    source: new PostgresBetterAuthSource(instance),
+    signIn: new PostgresBetterAuthSignInSource(instance),
+    users: new PostgresBetterAuthUsersSource(instance),
+    devices: new PostgresBetterAuthDevicesSource(instance),
+    registry: new PostgresBetterAuthRegistrySource(instance),
     http: new PostgresBetterAuthHttpSource(instance),
     keys: new PostgresBetterAuthKeysSource(instance),
     signer: new PostgresBetterAuthTokenSignerSource(instance),

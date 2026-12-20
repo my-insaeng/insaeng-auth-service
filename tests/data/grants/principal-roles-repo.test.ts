@@ -13,7 +13,7 @@ import { describePrincipalRolesRepoContract } from "../../support/grants/princip
 const pool = await migratedPool();
 const db = new PostgresDbSource({ pool });
 const registry = new ProviderRegistryStoreRepo(
-  (await migratedBetterAuth(pool)).source,
+  (await migratedBetterAuth(pool)).registry,
   db,
 );
 const grants = new PostgresGrantsRepo(db);
