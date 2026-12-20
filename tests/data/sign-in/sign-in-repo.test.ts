@@ -27,7 +27,7 @@ beforeAll(async () => {
     cli,
     "insaeng CLI",
   );
-  repo = new BetterAuthSignInRepo(sources.source);
+  repo = new BetterAuthSignInRepo(sources.signIn);
 });
 
 async function signedLoginQuery(): Promise<URLSearchParams> {

@@ -5,8 +5,8 @@ import {
   migratedBetterAuth,
 } from "../../support/better-auth-flow.js";
 
-const { instance, source } = await migratedBetterAuth();
-const repo = new BetterAuthDevicesRepo(source);
+const { instance, devices, registry } = await migratedBetterAuth();
+const repo = new BetterAuthDevicesRepo(devices, registry);
 const flow = new BetterAuthFlow(instance);
 
 const clientName = "insaeng CLI";
@@ -108,7 +108,8 @@ describe("BetterAuthDevicesRepo", () => {
     await signInDevice(userId);
     const [device] = await repo.listByUser(userId);
     const later = new BetterAuthDevicesRepo(
-      source,
+      devices,
+      registry,
       () => new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
     );
 

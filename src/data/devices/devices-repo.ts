@@ -1,13 +1,18 @@
 import type { Device } from "../../domain/devices/device-entity.js";
 import type { DevicesRepo } from "../../domain/devices/devices-repo.js";
 import type {
+  BetterAuthDevicesSource,
   BetterAuthRefreshToken,
-  BetterAuthSource,
-} from "../sources/better-auth/better-auth-source.js";
+} from "../sources/better-auth/better-auth-devices-source.js";
+import type { BetterAuthRegistrySource } from "../sources/better-auth/better-auth-registry-source.js";
 
 export class BetterAuthDevicesRepo implements DevicesRepo {
   constructor(
-    private readonly source: BetterAuthSource,
+    private readonly source: BetterAuthDevicesSource,
+    private readonly clients: Pick<
+      BetterAuthRegistrySource,
+      "findOAuthClients"
+    >,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -39,7 +44,7 @@ export class BetterAuthDevicesRepo implements DevicesRepo {
 
   private async toDevices(tokens: BetterAuthRefreshToken[]): Promise<Device[]> {
     const clientIds = [...new Set(tokens.map((token) => token.clientId))];
-    const clients = await this.source.findOAuthClients(clientIds);
+    const clients = await this.clients.findOAuthClients(clientIds);
     const clientNames = new Map(
       clients.map((client) => [client.clientId, client.name]),
     );

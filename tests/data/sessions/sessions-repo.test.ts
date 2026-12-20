@@ -4,7 +4,7 @@ import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import { BetterAuthSessionsRepo } from "../../../src/data/sessions/sessions-repo.js";
 import { PostgresBetterAuthInstanceSource } from "../../../src/data/sources/better-auth/better-auth-instance-source.js";
-import { PostgresBetterAuthSource } from "../../../src/data/sources/better-auth/better-auth-source.js";
+import { PostgresBetterAuthSignInSource } from "../../../src/data/sources/better-auth/better-auth-sign-in-source.js";
 import { PostgresPrincipalRolesSource } from "../../../src/data/sources/db/principal-roles-source.js";
 import { PostgresDbSource } from "../../../src/data/sources/db/db-source.js";
 import { NodePgMigrationSource } from "../../../src/data/sources/db/migration-source.js";
@@ -40,7 +40,7 @@ const instance = new PostgresBetterAuthInstanceSource({
     new PostgresDbSource({ pool }),
   ),
 });
-const source = new PostgresBetterAuthSource(instance);
+const source = new PostgresBetterAuthSignInSource(instance);
 const repo = new BetterAuthSessionsRepo(source);
 
 const dayInMs = 24 * 60 * 60 * 1000;

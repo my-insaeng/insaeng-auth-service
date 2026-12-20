@@ -12,7 +12,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PostgresBetterAuthHttpSource } from "../../../../src/data/sources/better-auth/better-auth-http-source.js";
 import { PostgresBetterAuthInstanceSource } from "../../../../src/data/sources/better-auth/better-auth-instance-source.js";
-import { PostgresBetterAuthSource } from "../../../../src/data/sources/better-auth/better-auth-source.js";
+import { PostgresBetterAuthUsersSource } from "../../../../src/data/sources/better-auth/better-auth-users-source.js";
 import { PostgresPrincipalRolesSource } from "../../../../src/data/sources/db/principal-roles-source.js";
 import { PostgresDbSource } from "../../../../src/data/sources/db/db-source.js";
 import { NodePgMigrationSource } from "../../../../src/data/sources/db/migration-source.js";
@@ -62,7 +62,7 @@ const instance = new PostgresBetterAuthInstanceSource({
     new PostgresDbSource({ pool: migratedPool }),
   ),
 });
-const source = new PostgresBetterAuthSource(instance);
+const users = new PostgresBetterAuthUsersSource(instance);
 const http = new PostgresBetterAuthHttpSource(instance);
 const { defaultSystemUserId, requestedClientId } =
   PostgresBetterAuthInstanceSource;
@@ -250,15 +250,6 @@ async function signedLoginQuery(): Promise<URLSearchParams> {
   return new URL(authorize.headers.get("location") ?? "", baseUrl).searchParams;
 }
 
-function googleSignIn(oauthQuery: URLSearchParams) {
-  return {
-    provider: "google" as const,
-    callbackURL: "https://notes.apps.example.test/",
-    errorCallbackURL: "https://notes.apps.example.test/",
-    oauth_query: oauthQuery.toString(),
-  };
-}
-
 let systemHeaders: Headers;
 let personId: string;
 
@@ -287,7 +278,7 @@ beforeAll(async () => {
   );
 });
 
-describe("PostgresBetterAuthSource", () => {
+describe("PostgresBetterAuthInstanceSource", () => {
   it("answers the ok route through its handler", async () => {
     const response = await http.handler(new Request(`${baseUrl}/api/auth/ok`));
 
@@ -296,49 +287,9 @@ describe("PostgresBetterAuthSource", () => {
   });
 
   it("finds no session for a request without a session cookie", async () => {
-    await expect(source.getSession(new Headers())).resolves.toBeNull();
-  });
-
-  it("gets a session with its cookies but no set-auth-jwt header", async () => {
-    await createUser("session-reader");
-    const headers = await sessionHeaders("session-reader");
-
-    const { session, setCookies } = await source.getSessionWithCookies(headers);
-    const response = await http.handler(
-      new Request(`${baseUrl}/api/auth/get-session`, { headers }),
-    );
-
-    expect(session?.user.id).toBe("session-reader");
-    expect(setCookies).toEqual([]);
-    expect(response.headers.get("set-auth-jwt")).toBeNull();
-  });
-
-  it("starts Google sign-in for a signed authorization query", async () => {
-    const started = await source.signInSocial(
-      googleSignIn(await signedLoginQuery()),
-    );
-
-    expect(new URL(started?.url ?? "").origin).toBe(
-      "https://accounts.google.com",
-    );
-  });
-
-  it("starts no sign-in for a tampered authorization query", async () => {
-    const query = await signedLoginQuery();
-    query.set("scope", "openid offline_access email");
-
-    await expect(source.signInSocial(googleSignIn(query))).resolves.toBeNull();
-  });
-
-  it("keeps throwing a sign-in error other than a bad signature", async () => {
-    const signIn = {
-      ...googleSignIn(await signedLoginQuery()),
-      provider: "github" as "google",
-    };
-
-    await expect(source.signInSocial(signIn)).rejects.toMatchObject({
-      status: "NOT_FOUND",
-    });
+    await expect(
+      instance.auth.api.getSession({ headers: new Headers() }),
+    ).resolves.toBeNull();
   });
 
   it("refuses to create a resource for a user who is not the system user", async () => {
@@ -348,16 +299,6 @@ describe("PostgresBetterAuthSource", () => {
         body: { identifier: "https://other.apps.example.test" },
       }),
     ).rejects.toMatchObject({ statusCode: 401 });
-  });
-
-  it("creates a new system session for an admin call after the last one is deleted", async () => {
-    const last = await source.getSession(await source.systemSessionHeaders());
-    const { internalAdapter } = await instance.auth.$context;
-    await internalAdapter.deleteSession(last?.session.token ?? "");
-
-    await expect(source.listOAuthResources()).resolves.toEqual(
-      expect.any(Array),
-    );
   });
 
   it("issues a resource-bound EdDSA JWT and a refresh token through code and PKCE", async () => {
@@ -432,7 +373,7 @@ describe("PostgresBetterAuthSource", () => {
     const userId = await createPerson();
     const { refreshToken } = await refreshTokenFor(userId);
 
-    await source.updateUser(userId, { banned: true });
+    await users.updateUser(userId, { banned: true });
     const response = await refresh(refreshToken);
 
     expect(response.status).toBe(400);
@@ -443,7 +384,7 @@ describe("PostgresBetterAuthSource", () => {
 
   it("refuses the refresh token of a user banned through the admin plugin", async () => {
     const adminId = await createPerson();
-    await source.updateUser(adminId, { role: "admin" });
+    await users.updateUser(adminId, { role: "admin" });
     const userId = await createPerson();
     const { refreshToken } = await refreshTokenFor(userId);
 
@@ -463,7 +404,7 @@ describe("PostgresBetterAuthSource", () => {
     const userId = await createPerson();
     const { refreshToken } = await refreshTokenFor(userId);
 
-    await source.updateUser(userId, { role: "user", banned: false });
+    await users.updateUser(userId, { role: "user", banned: false });
     const response = await refresh(refreshToken);
 
     expect(response.status).toBe(200);
@@ -482,7 +423,9 @@ describe("PostgresBetterAuthSource", () => {
     const response = await refresh(refreshToken);
 
     expect(signOut.status).toBe(200);
-    await expect(source.getSession(browserHeaders)).resolves.toBeNull();
+    await expect(
+      instance.auth.api.getSession({ headers: browserHeaders }),
+    ).resolves.toBeNull();
     expect(response.status).toBe(200);
   });
 
@@ -600,18 +543,16 @@ describe("PostgresBetterAuthSource", () => {
   });
 
   it("refuses requests while its tables are missing", async () => {
-    const unmigrated = new PostgresBetterAuthSource(
-      new PostgresBetterAuthInstanceSource({
-        ...options,
-        pool: emptyPool,
-        principalRoles: new PostgresPrincipalRolesSource(
-          new PostgresDbSource({ pool: emptyPool }),
-        ),
-      }),
-    );
+    const unmigrated = new PostgresBetterAuthInstanceSource({
+      ...options,
+      pool: emptyPool,
+      principalRoles: new PostgresPrincipalRolesSource(
+        new PostgresDbSource({ pool: emptyPool }),
+      ),
+    });
 
-    await expect(unmigrated.getSession(new Headers())).rejects.toThrow(
-      "Database schema mismatch",
-    );
+    await expect(
+      unmigrated.auth.api.getSession({ headers: new Headers() }),
+    ).rejects.toThrow("Database schema mismatch");
   });
 });

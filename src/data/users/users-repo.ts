@@ -1,10 +1,10 @@
 import type { User, UserRole } from "../../domain/users/user-entity.js";
 import type { UsersRepo } from "../../domain/users/users-repo.js";
 import type {
-  BetterAuthSource,
   BetterAuthUser,
   BetterAuthUserChanges,
-} from "../sources/better-auth/better-auth-source.js";
+  BetterAuthUsersSource,
+} from "../sources/better-auth/better-auth-users-source.js";
 import { InsaengPluginSource } from "../sources/better-auth/insaeng-plugin-source.js";
 
 function toUserRole(role: string | undefined): UserRole {
@@ -24,7 +24,7 @@ function toUser(user: BetterAuthUser): User {
 }
 
 export class BetterAuthUsersRepo implements UsersRepo {
-  constructor(private readonly source: BetterAuthSource) {}
+  constructor(private readonly source: BetterAuthUsersSource) {}
 
   async findByEmail(email: string): Promise<User | undefined> {
     const user = await this.source.findUserByEmail(email);

@@ -1,5 +1,4 @@
 import { APIError } from "better-auth/api";
-import type { UserWithRole } from "better-auth/plugins";
 import {
   type BetterAuth,
   type BetterAuthInstanceSource,
@@ -7,41 +6,9 @@ import {
 } from "./better-auth-instance-source.js";
 import type { ClientJwks } from "./insaeng-plugin-source.js";
 
-const userPageSize = 100;
 const { registryClientReference, requestedClientId } =
   PostgresBetterAuthInstanceSource;
 
-export type BetterAuthSession = NonNullable<
-  Awaited<ReturnType<BetterAuth["api"]["getSession"]>>
->;
-export type BetterAuthUser = UserWithRole;
-export type BetterAuthUserChanges = Partial<
-  Pick<BetterAuthUser, "role" | "banned" | "banReason" | "banExpires">
->;
-
-export interface BetterAuthSocialSignIn {
-  provider: "google";
-  callbackURL: string;
-  errorCallbackURL: string;
-  oauth_query?: string | undefined;
-}
-export interface BetterAuthSessionWithCookies {
-  session: BetterAuthSession | null;
-  setCookies: string[];
-}
-export interface BetterAuthRedirect {
-  url: string;
-  setCookies: string[];
-}
-export interface BetterAuthRefreshToken {
-  id: string;
-  userId: string;
-  clientId: string;
-  createdAt: Date;
-  expiresAt: Date;
-  revoked?: Date | null;
-  rotatedAt?: Date | null;
-}
 export interface BetterAuthOAuthClient {
   clientId: string;
   name?: string | null;
@@ -75,26 +42,8 @@ export interface BetterAuthOAuthResourceChanges {
   metadata?: Record<string, unknown> | null;
 }
 
-export interface BetterAuthSource {
-  signInSocial(
-    signIn: BetterAuthSocialSignIn,
-  ): Promise<BetterAuthRedirect | null>;
-  getSession(headers: Headers): Promise<BetterAuthSession | null>;
-  getSessionWithCookies(
-    headers: Headers,
-  ): Promise<BetterAuthSessionWithCookies>;
-  findUserByEmail(email: string): Promise<BetterAuthUser | null>;
-  findUserById(id: string): Promise<BetterAuthUser | null>;
-  listUsers(): Promise<BetterAuthUser[]>;
-  updateUser(
-    id: string,
-    changes: BetterAuthUserChanges,
-  ): Promise<BetterAuthUser | null>;
-  deleteUserSessions(userId: string): Promise<void>;
+export interface BetterAuthRegistrySource {
   systemSessionHeaders(): Promise<Headers>;
-  listUnrevokedRefreshTokens(userId: string): Promise<BetterAuthRefreshToken[]>;
-  findRefreshToken(id: string): Promise<BetterAuthRefreshToken | null>;
-  revokeRefreshToken(id: string): Promise<void>;
   findOAuthClients(clientIds: string[]): Promise<BetterAuthOAuthClient[]>;
   replaceClientJwks(clientId: string, jwks: ClientJwks): Promise<void>;
   listOAuthResources(): Promise<BetterAuthOAuthResource[]>;
@@ -123,14 +72,6 @@ export interface BetterAuthSource {
   unlinkClientResource(clientId: string, identifier: string): Promise<void>;
 }
 
-function isInvalidSignedQuery(error: unknown): boolean {
-  return (
-    error instanceof APIError &&
-    error.status === "BAD_REQUEST" &&
-    error.body?.error === "invalid_signature"
-  );
-}
-
 async function withRefusalDescribed<T>(call: () => Promise<T>): Promise<T> {
   try {
     return await call();
@@ -144,88 +85,11 @@ async function withRefusalDescribed<T>(call: () => Promise<T>): Promise<T> {
   }
 }
 
-export class PostgresBetterAuthSource implements BetterAuthSource {
+export class PostgresBetterAuthRegistrySource implements BetterAuthRegistrySource {
   private readonly auth: BetterAuth;
 
   constructor(instance: BetterAuthInstanceSource) {
     this.auth = instance.auth;
-  }
-
-  async signInSocial(
-    signIn: BetterAuthSocialSignIn,
-  ): Promise<BetterAuthRedirect | null> {
-    try {
-      const { headers, response } = await this.auth.api.signInSocial({
-        body: signIn,
-        returnHeaders: true,
-      });
-      if (response.url === undefined) {
-        throw new Error(
-          `better-auth gave no sign-in URL for ${signIn.provider}`,
-        );
-      }
-      return { url: response.url, setCookies: headers.getSetCookie() };
-    } catch (error) {
-      if (isInvalidSignedQuery(error)) {
-        return null;
-      }
-      throw error;
-    }
-  }
-
-  getSession(headers: Headers): Promise<BetterAuthSession | null> {
-    return this.auth.api.getSession({ headers });
-  }
-
-  async getSessionWithCookies(
-    headers: Headers,
-  ): Promise<BetterAuthSessionWithCookies> {
-    const { headers: responseHeaders, response } =
-      await this.auth.api.getSession({ headers, returnHeaders: true });
-    return { session: response, setCookies: responseHeaders.getSetCookie() };
-  }
-
-  async findUserByEmail(email: string): Promise<BetterAuthUser | null> {
-    const { internalAdapter } = await this.auth.$context;
-    const found = await internalAdapter.findUserByEmail(email);
-    return found === null ? null : (found.user as BetterAuthUser);
-  }
-
-  async findUserById(id: string): Promise<BetterAuthUser | null> {
-    const { internalAdapter } = await this.auth.$context;
-    return (await internalAdapter.findUserById(id)) as BetterAuthUser | null;
-  }
-
-  async listUsers(): Promise<BetterAuthUser[]> {
-    const { internalAdapter } = await this.auth.$context;
-    const users: BetterAuthUser[] = [];
-    for (;;) {
-      const page = (await internalAdapter.listUsers(
-        userPageSize,
-        users.length,
-        { field: "id", direction: "asc" },
-      )) as BetterAuthUser[];
-      users.push(...page);
-      if (page.length < userPageSize) {
-        return users;
-      }
-    }
-  }
-
-  async updateUser(
-    id: string,
-    changes: BetterAuthUserChanges,
-  ): Promise<BetterAuthUser | null> {
-    const { internalAdapter } = await this.auth.$context;
-    return (await internalAdapter.updateUser(
-      id,
-      changes,
-    )) as BetterAuthUser | null;
-  }
-
-  async deleteUserSessions(userId: string): Promise<void> {
-    const { internalAdapter } = await this.auth.$context;
-    await internalAdapter.deleteUserSessions(userId);
   }
 
   async systemSessionHeaders(): Promise<Headers> {
@@ -237,32 +101,6 @@ export class PostgresBetterAuthSource implements BetterAuthSource {
     call: (headers: Headers) => Promise<T>,
   ): Promise<T> {
     return call(await this.systemSessionHeaders());
-  }
-
-  async listUnrevokedRefreshTokens(
-    userId: string,
-  ): Promise<BetterAuthRefreshToken[]> {
-    const { adapter } = await this.auth.$context;
-    return adapter.findMany<BetterAuthRefreshToken>({
-      model: "oauthRefreshToken",
-      where: [
-        { field: "userId", value: userId },
-        { field: "revoked", value: null },
-      ],
-      sortBy: { field: "createdAt", direction: "asc" },
-    });
-  }
-
-  async findRefreshToken(id: string): Promise<BetterAuthRefreshToken | null> {
-    const { adapter } = await this.auth.$context;
-    return adapter.findOne<BetterAuthRefreshToken>({
-      model: "oauthRefreshToken",
-      where: [{ field: "id", value: id }],
-    });
-  }
-
-  async revokeRefreshToken(id: string): Promise<void> {
-    await this.auth.api.insaengEndRefreshChain({ body: { id } });
   }
 
   async findOAuthClients(
