@@ -3,6 +3,7 @@ import type {
   SessionLookup,
 } from "../../domain/sessions/session-entity.js";
 import type { SessionsRepo } from "../../domain/sessions/sessions-repo.js";
+import { PostgresBetterAuthInstanceSource } from "../sources/better-auth/better-auth-instance-source.js";
 import type {
   BetterAuthSession,
   BetterAuthSignInSource,
@@ -29,28 +30,14 @@ export class BetterAuthSessionsRepo implements SessionsRepo {
 
 function toSession({ session, user }: BetterAuthSession): Session {
   return {
-    session: {
-      id: session.id,
-      userId: session.userId,
-      expiresAt: session.expiresAt,
-      ipAddress: session.ipAddress ?? null,
-      userAgent: session.userAgent ?? null,
-      impersonatedBy: session.impersonatedBy ?? null,
-      createdAt: session.createdAt,
-      updatedAt: session.updatedAt,
-    },
+    expiresAt: session.expiresAt,
     user: {
       id: user.id,
       email: user.email,
       name: user.name,
-      image: user.image ?? null,
-      emailVerified: user.emailVerified,
-      role: user.role ?? null,
+      roles: PostgresBetterAuthInstanceSource.parseRoles(user.role),
       banned: user.banned ?? false,
-      banReason: user.banReason ?? null,
       banExpires: user.banExpires ?? null,
-      createdAt: user.createdAt,
-      updatedAt: user.updatedAt,
     },
   };
 }

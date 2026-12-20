@@ -154,6 +154,13 @@ export class PostgresBetterAuthInstanceSource implements BetterAuthInstanceSourc
   static readonly registryClientReference = registryClientReference;
   static readonly requestedClientId = requestedClientId;
 
+  static parseRoles(role: string | null | undefined): string[] {
+    return (role ?? "")
+      .split(",")
+      .map((name) => name.trim())
+      .filter((name) => name !== "");
+  }
+
   readonly auth: BetterAuth;
 
   constructor(options: PostgresBetterAuthInstanceSourceOptions) {

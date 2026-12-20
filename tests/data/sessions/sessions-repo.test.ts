@@ -86,37 +86,35 @@ async function ban(userId: string, banExpires: Date | null): Promise<void> {
 }
 
 describe("BetterAuthSessionsRepo", () => {
-  it("finds a signed-in user's session in better-auth's shape without its token", async () => {
+  it("maps a signed-in user's session to the fields the domain reads", async () => {
     const signedIn = await signIn("person@example.test", {
-      role: "user,admin",
+      role: "user, admin",
     });
 
     const { current, setCookies } = await repo.findByCookieHeader(
       signedIn.cookieHeader,
     );
 
-    expect(current).toMatchObject({
-      session: {
-        userId: signedIn.userId,
-        expiresAt: signedIn.expiresAt,
-        ipAddress: "",
-        userAgent: "",
-        impersonatedBy: null,
-      },
+    expect(current).toEqual({
+      expiresAt: signedIn.expiresAt,
       user: {
         id: signedIn.userId,
         email: "person@example.test",
         name: "Name of person@example.test",
-        image: null,
-        emailVerified: true,
-        role: "user,admin",
+        roles: ["user", "admin"],
         banned: false,
-        banReason: null,
         banExpires: null,
       },
     });
-    expect(current?.session).not.toHaveProperty("token");
     expect(setCookies).toEqual([]);
+  });
+
+  it("maps a user without a role to no roles", async () => {
+    const signedIn = await signIn("roleless@example.test", { role: null });
+
+    const { current } = await repo.findByCookieHeader(signedIn.cookieHeader);
+
+    expect(current?.user.roles).toEqual([]);
   });
 
   it("finds a banned user's ban and its end", async () => {
@@ -140,7 +138,7 @@ describe("BetterAuthSessionsRepo", () => {
       signedIn.cookieHeader,
     );
 
-    expect(current?.session.expiresAt.getTime()).toBeGreaterThan(
+    expect(current?.expiresAt.getTime()).toBeGreaterThan(
       Date.now() + 6 * dayInMs,
     );
     expect(setCookies).toEqual([

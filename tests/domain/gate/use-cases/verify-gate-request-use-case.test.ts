@@ -176,7 +176,7 @@ const outcomes: {
   },
   {
     name: "a session with no role, even an admin's",
-    world: { session: aSession({ role: "admin" }), grants: [todoOwner] },
+    world: { session: aSession({ roles: ["admin"] }), grants: [todoOwner] },
     request: { cookieHeader, acceptHeader: htmlAccept },
     decision: denied(403, "no_role"),
   },

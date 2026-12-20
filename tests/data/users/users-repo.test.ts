@@ -119,9 +119,18 @@ describe("BetterAuthUsersRepo", () => {
     );
   });
 
+  it("reads an admin among several roles as admin", async () => {
+    const created = await createUser();
+    await setRoleDirectly(created.id, "user, admin");
+
+    await expect(repo.findById(created.id)).resolves.toEqual(
+      expect.objectContaining({ role: "admin" }),
+    );
+  });
+
   it("reads any role other than admin as user", async () => {
     const created = await createUser();
-    await setRoleDirectly(created.id, "user,admin");
+    await setRoleDirectly(created.id, "user,administrator");
 
     await expect(repo.findById(created.id)).resolves.toEqual(
       expect.objectContaining({ role: "user" }),
