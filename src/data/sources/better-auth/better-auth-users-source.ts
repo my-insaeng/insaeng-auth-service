@@ -20,6 +20,7 @@ export interface BetterAuthUsersSource {
     changes: BetterAuthUserChanges,
   ): Promise<BetterAuthUser | null>;
   deleteUserSessions(userId: string): Promise<void>;
+  revokeUserRefreshTokens(userId: string): Promise<void>;
 }
 
 export class PostgresBetterAuthUsersSource implements BetterAuthUsersSource {
@@ -70,5 +71,17 @@ export class PostgresBetterAuthUsersSource implements BetterAuthUsersSource {
   async deleteUserSessions(userId: string): Promise<void> {
     const { internalAdapter } = await this.auth.$context;
     await internalAdapter.deleteUserSessions(userId);
+  }
+
+  async revokeUserRefreshTokens(userId: string): Promise<void> {
+    const { adapter } = await this.auth.$context;
+    await adapter.updateMany({
+      model: "oauthRefreshToken",
+      where: [
+        { field: "userId", value: userId },
+        { field: "revoked", value: null },
+      ],
+      update: { revoked: new Date() },
+    });
   }
 }

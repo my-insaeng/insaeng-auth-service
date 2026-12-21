@@ -7,6 +7,7 @@ import {
 import { betterAuth } from "better-auth";
 import { admin, jwt } from "better-auth/plugins";
 import type pg from "pg";
+import { accessTokenClaims } from "../../../domain/tokens/token-entity.js";
 import type { PrincipalRolesSource } from "../db/principal-roles-source.js";
 import { InsaengPluginSource } from "./insaeng-plugin-source.js";
 
@@ -16,6 +17,7 @@ const accessTokenSeconds = 5 * 60;
 const defaultSystemUserId = "insaeng-system";
 const registryClientReference = "insaeng-registry";
 const requestedClientId = new AsyncLocalStorage<string>();
+const providerOwnedClaims = new Set(["sub", "aud", "client_id"]);
 
 export interface PostgresBetterAuthInstanceSourceOptions {
   pool: pg.Pool;
@@ -40,12 +42,17 @@ function principalAccessTokenClaims(principalRoles: PrincipalRolesSource) {
     if (app === undefined) {
       return {};
     }
-    const granted = await principalRoles.rolesFor(
-      user
-        ? { subjectKind: "user", subjectId: user.id, app }
-        : { subjectKind: "client", subjectId: client.clientId, app },
+    const subject = user
+      ? ({ subjectKind: "user", subjectId: user.id } as const)
+      : ({ subjectKind: "client", subjectId: client.clientId } as const);
+    const granted = await principalRoles.rolesFor({ ...subject, app });
+    if (granted === undefined) {
+      return {};
+    }
+    const claims = accessTokenClaims(subject.subjectId, app, granted);
+    return Object.fromEntries(
+      Object.entries(claims).filter(([name]) => !providerOwnedClaims.has(name)),
     );
-    return { ...granted };
   };
 }
 
@@ -54,7 +61,7 @@ function createBetterAuth(config: PostgresBetterAuthInstanceSourceOptions) {
   const isSystemUser = ({ user }: { user?: { id: string } }) =>
     user?.id === systemUserId;
 
-  const auth = betterAuth({
+  return betterAuth({
     baseURL: config.baseUrl,
     secret: config.secret,
     database: config.pool,
@@ -78,26 +85,6 @@ function createBetterAuth(config: PostgresBetterAuthInstanceSourceOptions) {
         httpOnly: true,
         secure: true,
         sameSite: "lax",
-      },
-    },
-    databaseHooks: {
-      user: {
-        update: {
-          after: async (user): Promise<void> => {
-            if (user.banned !== true) {
-              return;
-            }
-            const { adapter } = await auth.$context;
-            await adapter.updateMany({
-              model: "oauthRefreshToken",
-              where: [
-                { field: "userId", value: user.id },
-                { field: "revoked", value: null },
-              ],
-              update: { revoked: new Date() },
-            });
-          },
-        },
       },
     },
     plugins: [
@@ -140,7 +127,6 @@ function createBetterAuth(config: PostgresBetterAuthInstanceSourceOptions) {
       new InsaengPluginSource({ systemUserId, issuer: config.baseUrl }),
     ],
   });
-  return auth;
 }
 
 export type BetterAuth = ReturnType<typeof createBetterAuth>;

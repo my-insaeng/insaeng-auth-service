@@ -57,6 +57,31 @@ async function createUser(email = `${randomUUID()}@example.com`) {
   );
 }
 
+const refreshClientId = randomUUID();
+await pool.query(
+  `INSERT INTO "oauthClient" (id, "clientId", "redirectUris")
+   VALUES ($1, $1, '[]')`,
+  [refreshClientId],
+);
+
+async function issueRefreshToken(userId: string) {
+  await pool.query(
+    `INSERT INTO "oauthRefreshToken"
+       (id, token, "clientId", "userId", "expiresAt", "createdAt", scopes)
+     VALUES ($1, $1, $2, $3, now() + interval '1 day', now(), '[]')`,
+    [randomUUID(), refreshClientId, userId],
+  );
+}
+
+async function liveRefreshTokenCount(userId: string): Promise<number> {
+  const { rows } = await pool.query<{ live: number }>(
+    `SELECT count(*)::int AS live FROM "oauthRefreshToken"
+     WHERE "userId" = $1 AND revoked IS NULL`,
+    [userId],
+  );
+  return rows[0]?.live ?? 0;
+}
+
 async function setRoleDirectly(id: string, role: string) {
   await pool.query(`UPDATE "user" SET role = $1 WHERE id = $2`, [role, id]);
 }
@@ -163,6 +188,25 @@ describe("BetterAuthUsersRepo", () => {
       expect.objectContaining({ banned: true }),
     );
     await expect(internalAdapter.listSessions(created.id)).resolves.toEqual([]);
+  });
+
+  it("revokes a banned user's refresh tokens", async () => {
+    const created = await createUser();
+    await issueRefreshToken(created.id);
+    await issueRefreshToken(created.id);
+
+    await repo.setBanned(created.id, true);
+
+    await expect(liveRefreshTokenCount(created.id)).resolves.toBe(0);
+  });
+
+  it("keeps an unbanned user's refresh tokens", async () => {
+    const created = await createUser();
+    await issueRefreshToken(created.id);
+
+    await repo.setBanned(created.id, false);
+
+    await expect(liveRefreshTokenCount(created.id)).resolves.toBe(1);
   });
 
   it("unbans a user and clears the ban details", async () => {
