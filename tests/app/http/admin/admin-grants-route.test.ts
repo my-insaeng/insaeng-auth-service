@@ -22,7 +22,10 @@ import type {
   RevokeRoleInput,
   RevokeRoleUseCase,
 } from "../../../../src/domain/grants/use-cases/revoke-role-use-case.js";
-import type { ResolveSessionCallerUseCase } from "../../../../src/domain/sessions/use-cases/resolve-session-caller-use-case.js";
+import type {
+  ResolvedSessionCaller,
+  ResolveSessionCallerUseCase,
+} from "../../../../src/domain/sessions/use-cases/resolve-session-caller-use-case.js";
 
 const adminCookie = "__Secure-better-auth.session_token=admin";
 const admin: Principal = { kind: "user", id: "root", roles: ["admin"] };
@@ -34,8 +37,11 @@ const aliceViewer: Grant = {
 };
 
 class CookieCallers implements ResolveSessionCallerUseCase {
-  execute(cookieHeader: string | undefined): Promise<Principal | undefined> {
-    return Promise.resolve(cookieHeader === adminCookie ? admin : undefined);
+  execute(cookieHeader: string | undefined): Promise<ResolvedSessionCaller> {
+    return Promise.resolve({
+      caller: cookieHeader === adminCookie ? admin : undefined,
+      setCookies: [],
+    });
   }
 }
 

@@ -7,7 +7,7 @@ export type GateDenialReason =
   | "no_role"
   | "cross_site_request";
 
-export type GateDecision =
+export type GateOutcome =
   | { readonly outcome: "pass"; readonly authorization: string }
   | { readonly outcome: "redirect"; readonly location: string }
   | {
@@ -15,6 +15,10 @@ export type GateDecision =
       readonly status: 401 | 403;
       readonly reason: GateDenialReason;
     };
+
+export type GateDecision = GateOutcome & {
+  readonly setCookies: readonly string[];
+};
 
 const BEARER_AUTHORIZATION = /^Bearer +(\S+) *$/i;
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);

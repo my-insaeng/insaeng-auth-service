@@ -42,7 +42,7 @@ export class FakeSessionsRepo implements SessionsRepo {
         : this.sessionsByCookieHeader.get(cookieHeader);
     return Promise.resolve({
       current: session ?? null,
-      setCookies: session === undefined ? [] : this.setCookies,
+      setCookies: cookieHeader === undefined ? [] : this.setCookies,
     });
   }
 }

@@ -17,8 +17,28 @@ import {
 const aliceCookie = "__Secure-better-auth.session_token=alice";
 const adminCookie = "__Secure-better-auth.session_token=admin";
 const bannedCookie = "__Secure-better-auth.session_token=banned";
+const sessionCookies = [
+  "__Secure-better-auth.session_token=renewed; Max-Age=604800",
+  "__Secure-better-auth.session_data=; Max-Age=0",
+];
 const now = new Date("2026-01-01T00:00:00.000Z");
 const problemContentType = "application/problem+json";
+
+class FailingRoute implements HttpRoute {
+  register(app: OpenAPIHono): void {
+    app.openapi(
+      createRoute({
+        method: "get",
+        path: "/fails",
+        security: [{ insaeng: ["devices:list"] }],
+        responses: { 200: { description: "Never" } },
+      }),
+      () => {
+        throw new Error("route failed");
+      },
+    );
+  }
+}
 
 class WhoAmIRoute implements HttpRoute {
   constructor(private readonly security: { insaeng: string[] }[]) {}
@@ -39,11 +59,14 @@ class WhoAmIRoute implements HttpRoute {
 }
 
 function buildApp(security = [{ insaeng: ["devices:list"] }]) {
-  const repo = new FakeSessionsRepo({
-    [aliceCookie]: aSession(),
-    [adminCookie]: aSession({ id: "root", roles: ["admin"] }),
-    [bannedCookie]: aSession({ id: "mallory", banned: true }),
-  });
+  const repo = new FakeSessionsRepo(
+    {
+      [aliceCookie]: aSession(),
+      [adminCookie]: aSession({ id: "root", roles: ["admin"] }),
+      [bannedCookie]: aSession({ id: "mallory", banned: true }),
+    },
+    sessionCookies,
+  );
   return new HonoHttpServer({
     logger: pino({ level: "silent" }),
     authentication: new SessionAuthenticationMiddleware(
@@ -51,7 +74,7 @@ function buildApp(security = [{ insaeng: ["devices:list"] }]) {
       "configured-session-cookie",
     ),
     publicRoutes: [new HealthRoute(() => true)],
-    routes: [new WhoAmIRoute(security)],
+    routes: [new WhoAmIRoute(security), new FailingRoute()],
   }).app;
 }
 
@@ -108,6 +131,20 @@ describe("SessionAuthenticationMiddleware", () => {
     );
     expect(response.status).toBe(401);
   });
+
+  it.each([
+    ["a live session", "/whoami", aliceCookie, 200],
+    ["a dead session", "/whoami", "session=dead", 401],
+    ["a route that fails", "/fails", aliceCookie, 500],
+  ])(
+    "returns every session cookie for %s",
+    async (_case, path, cookie, status) => {
+      const response = await buildApp().request(path, withCookie(cookie));
+
+      expect(response.status).toBe(status);
+      expect(response.headers.getSetCookie()).toEqual(sessionCookies);
+    },
+  );
 
   it("keeps the probes public", async () => {
     expect((await buildApp().request("/healthz")).status).toBe(200);

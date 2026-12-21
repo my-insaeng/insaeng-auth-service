@@ -72,6 +72,18 @@ async function roleOf(email: string): Promise<string | null> {
   }
 }
 
+async function makeSessionsDueForRenewal(): Promise<void> {
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    await client.query(
+      `UPDATE session SET "expiresAt" = now() + interval '5 days'`,
+    );
+  } finally {
+    await client.end();
+  }
+}
+
 function requestUrl(input: string | URL | Request): string {
   return input instanceof Request ? input.url : input.toString();
 }
@@ -411,6 +423,29 @@ describe("main", () => {
     );
     expect(protectedHeader.alg).toBe("EdDSA");
     expect(payload.roles).toEqual(["reader"]);
+    await service.stop();
+  });
+
+  it("returns the renewed session cookie at /verify once a session is a day old", async () => {
+    const service = await main(env, { registryPath: await notesRegistry() });
+    const cookie = await sessionCookieWithNotesRole();
+    await makeSessionsDueForRenewal();
+
+    const response = await fetch(
+      `http://localhost:${String(service.port)}/verify`,
+      {
+        headers: {
+          "X-Forwarded-Host": notesHost,
+          "X-Forwarded-Method": "GET",
+          Cookie: cookie,
+        },
+      },
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.getSetCookie()).toEqual([
+      `${cookie}; Max-Age=604800; Domain=apps.insaeng.test; Path=/; HttpOnly; Secure; SameSite=Lax`,
+    ]);
     await service.stop();
   });
 

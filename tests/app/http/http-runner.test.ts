@@ -10,7 +10,7 @@ function buildApp() {
     logger: pino({ level: "silent" }),
     authentication: new SessionAuthenticationMiddleware(
       {
-        execute: () => Promise.resolve(undefined),
+        execute: () => Promise.resolve({ caller: undefined, setCookies: [] }),
       },
       "__Secure-better-auth.session_token",
     ),

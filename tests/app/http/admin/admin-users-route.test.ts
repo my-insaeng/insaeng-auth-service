@@ -4,7 +4,10 @@ import { describe, expect, it } from "vitest";
 import { AdminUsersRoute } from "../../../../src/app/http/admin/admin-users-route.js";
 import { HonoHttpServer } from "../../../../src/app/http/http-server.js";
 import { SessionAuthenticationMiddleware } from "../../../../src/app/http/session-authentication-middleware.js";
-import type { ResolveSessionCallerUseCase } from "../../../../src/domain/sessions/use-cases/resolve-session-caller-use-case.js";
+import type {
+  ResolvedSessionCaller,
+  ResolveSessionCallerUseCase,
+} from "../../../../src/domain/sessions/use-cases/resolve-session-caller-use-case.js";
 import type {
   BanUserInput,
   BanUserUseCase,
@@ -25,8 +28,11 @@ const admin: Principal = { kind: "user", id: "root", roles: ["admin"] };
 const problemContentType = "application/problem+json";
 
 class CookieCallers implements ResolveSessionCallerUseCase {
-  execute(cookieHeader: string | undefined): Promise<Principal | undefined> {
-    return Promise.resolve(cookieHeader === adminCookie ? admin : undefined);
+  execute(cookieHeader: string | undefined): Promise<ResolvedSessionCaller> {
+    return Promise.resolve({
+      caller: cookieHeader === adminCookie ? admin : undefined,
+      setCookies: [],
+    });
   }
 }
 
