@@ -28,7 +28,7 @@ export const VerifyHeadersSchema = z.object({
   ),
   cookie: forwardedHeader(
     "The original request's cookies, including the session cookie",
-    "__Secure-better-auth.session_token=abc",
+    "session=abc",
   ),
   origin: forwardedHeader(
     "The original request's Origin header",

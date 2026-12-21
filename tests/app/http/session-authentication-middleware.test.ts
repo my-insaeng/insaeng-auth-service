@@ -48,6 +48,7 @@ function buildApp(security = [{ insaeng: ["devices:list"] }]) {
     logger: pino({ level: "silent" }),
     authentication: new SessionAuthenticationMiddleware(
       new ResolveSessionCallerUseCaseImpl(repo, () => now),
+      "configured-session-cookie",
     ),
     publicRoutes: [new HealthRoute(() => true)],
     routes: [new WhoAmIRoute(security)],
@@ -118,7 +119,7 @@ describe("SessionAuthenticationMiddleware", () => {
     );
   });
 
-  it("describes the session cookie scheme in the OpenAPI document", async () => {
+  it("describes the configured session cookie in the OpenAPI document", async () => {
     const response = await buildApp().request("/openapi.json");
     const document = (await response.json()) as {
       components: { securitySchemes: Record<string, unknown> };
@@ -127,7 +128,7 @@ describe("SessionAuthenticationMiddleware", () => {
       insaeng: expect.objectContaining({
         type: "apiKey",
         in: "cookie",
-        name: "__Secure-better-auth.session_token",
+        name: "configured-session-cookie",
       }) as unknown,
     });
   });

@@ -64,6 +64,7 @@ function buildApp({
         sessions,
         () => new Date("2026-01-01T00:00:00.000Z"),
       ),
+      "__Secure-better-auth.session_token",
     ),
     publicRoutes: [],
     routes: [new DevicesRoute(listDevices, revokeDevice)],

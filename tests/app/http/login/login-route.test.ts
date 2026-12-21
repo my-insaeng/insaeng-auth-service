@@ -85,7 +85,10 @@ describe("LoginRoute", () => {
     );
 
     expect(startSignIn.inputs).toEqual([
-      { provider: "google", redirect: "https://notes.apps.example.test/page" },
+      expect.objectContaining({
+        provider: "google",
+        redirect: "https://notes.apps.example.test/page",
+      }),
     ]);
   });
 
@@ -96,35 +99,24 @@ describe("LoginRoute", () => {
 
     expect(response.status).toBe(302);
     expect(startSignIn.inputs).toEqual([
-      { provider: "google", redirect: undefined },
+      { provider: "google", redirect: undefined, resumeQuery: "" },
     ]);
   });
 
-  it("starts Google sign-in with the provider's signed authorization query, less the redirect", async () => {
+  it("passes the raw query on as the resume query", async () => {
     const { app, startSignIn } = buildApp();
+    const query =
+      "?client_id=notes&redirect=https%3A%2F%2Fnotes.apps.example.test%2F&ba_param=client_id&ba_param=exp&exp=1&sig=a%2Bb%3D";
 
-    const response = await app.request(
-      "/login?client_id=notes&redirect=https%3A%2F%2Fnotes.apps.example.test%2F&ba_param=client_id&ba_param=exp&exp=1&sig=a%2Bb%3D",
-    );
+    const response = await app.request(`/login${query}`);
 
     expect(response.status).toBe(302);
     expect(startSignIn.inputs).toEqual([
       {
         provider: "google",
         redirect: "https://notes.apps.example.test/",
-        oauthQuery:
-          "client_id=notes&ba_param=client_id&ba_param=exp&exp=1&sig=a%2Bb%3D",
+        resumeQuery: query,
       },
-    ]);
-  });
-
-  it("starts Google sign-in without an authorization query when the query is unsigned", async () => {
-    const { app, startSignIn } = buildApp();
-
-    await app.request("/login?client_id=notes&response_type=code");
-
-    expect(startSignIn.inputs).toEqual([
-      { provider: "google", redirect: undefined, oauthQuery: undefined },
     ]);
   });
 });

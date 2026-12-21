@@ -279,6 +279,15 @@ beforeAll(async () => {
 });
 
 describe("PostgresBetterAuthInstanceSource", () => {
+  it("names the session cookie better-auth sets", async () => {
+    const { authCookies } = await instance.auth.$context;
+
+    expect(instance.sessionCookieName).toBe(authCookies.sessionToken.name);
+    expect(instance.sessionCookieName).toBe(
+      "__Secure-better-auth.session_token",
+    );
+  });
+
   it("answers the ok route through its handler", async () => {
     const response = await http.handler(new Request(`${baseUrl}/api/auth/ok`));
 

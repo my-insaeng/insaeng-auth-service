@@ -5,6 +5,7 @@ import {
   oauthProvider,
 } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
+import { getCookies } from "better-auth/cookies";
 import { admin, jwt } from "better-auth/plugins";
 import type pg from "pg";
 import { accessTokenClaims } from "../../../domain/tokens/token-entity.js";
@@ -148,8 +149,10 @@ export class PostgresBetterAuthInstanceSource implements BetterAuthInstanceSourc
   }
 
   readonly auth: BetterAuth;
+  readonly sessionCookieName: string;
 
   constructor(options: PostgresBetterAuthInstanceSourceOptions) {
     this.auth = createBetterAuth(options);
+    this.sessionCookieName = getCookies(this.auth.options).sessionToken.name;
   }
 }

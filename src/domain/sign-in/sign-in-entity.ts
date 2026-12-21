@@ -4,7 +4,7 @@ export interface SignInStart {
   provider: SignInProvider;
   callbackUrl: string;
   errorCallbackUrl: string;
-  oauthQuery: string | undefined;
+  resumeQuery: string | undefined;
 }
 
 export interface SignInRedirect {

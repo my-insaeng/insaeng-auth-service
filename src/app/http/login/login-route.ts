@@ -9,15 +9,6 @@ import {
 import { problemResponseSchema } from "../problem-schema.js";
 import { LoginQuerySchema } from "./login-schema.js";
 
-function signedAuthorizationQuery(url: string): string | undefined {
-  const query = new URL(url).searchParams;
-  if (!query.has("sig")) {
-    return undefined;
-  }
-  query.delete("redirect");
-  return query.toString();
-}
-
 const loginOperation = createRoute({
   method: "get",
   path: "/login",
@@ -56,7 +47,7 @@ export class LoginRoute implements HttpRoute {
       const { location, setCookies } = await this.startSignIn.execute({
         provider: "google",
         redirect,
-        oauthQuery: signedAuthorizationQuery(c.req.url),
+        resumeQuery: new URL(c.req.url).search,
       });
       for (const cookie of setCookies) {
         c.header("Set-Cookie", cookie, { append: true });
