@@ -32,7 +32,7 @@ describe("ResolveSessionCallerUseCaseImpl", () => {
 
   it("gives an admin among several roles the admin role", async () => {
     const resolve = buildResolveSessionCaller(
-      aSession({ role: "user, admin" }),
+      aSession({ roles: ["user", "admin"] }),
     );
 
     await expect(resolve.execute(cookieHeader)).resolves.toMatchObject({
@@ -63,7 +63,7 @@ describe("ResolveSessionCallerUseCaseImpl", () => {
     ["until a future time", new Date(now.getTime() + dayInMs)],
   ])("resolves no caller for an admin banned %s", async (_, banExpires) => {
     const resolve = buildResolveSessionCaller(
-      aSession({ role: "admin", banned: true, banExpires }),
+      aSession({ roles: ["admin"], banned: true, banExpires }),
     );
 
     await expect(resolve.execute(cookieHeader)).resolves.toBeUndefined();

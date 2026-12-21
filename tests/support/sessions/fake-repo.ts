@@ -10,28 +10,14 @@ export function aSession(
   expiresAt = new Date("2026-01-08T00:00:00.000Z"),
 ): Session {
   return {
-    session: {
-      id: "session-1",
-      userId: "alice",
-      expiresAt,
-      ipAddress: null,
-      userAgent: null,
-      impersonatedBy: null,
-      createdAt: new Date("2026-01-01T00:00:00.000Z"),
-      updatedAt: new Date("2026-01-01T00:00:00.000Z"),
-    },
+    expiresAt,
     user: {
       id: "alice",
       email: "alice@example.com",
       name: "Alice",
-      image: null,
-      emailVerified: true,
-      role: null,
+      roles: [],
       banned: false,
-      banReason: null,
       banExpires: null,
-      createdAt: new Date("2025-12-01T00:00:00.000Z"),
-      updatedAt: new Date("2025-12-01T00:00:00.000Z"),
       ...userOverrides,
     },
   };

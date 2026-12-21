@@ -41,7 +41,7 @@ class WhoAmIRoute implements HttpRoute {
 function buildApp(security = [{ insaeng: ["devices:list"] }]) {
   const repo = new FakeSessionsRepo({
     [aliceCookie]: aSession(),
-    [adminCookie]: aSession({ id: "root", role: "admin" }),
+    [adminCookie]: aSession({ id: "root", roles: ["admin"] }),
     [bannedCookie]: aSession({ id: "mallory", banned: true }),
   });
   return new HonoHttpServer({

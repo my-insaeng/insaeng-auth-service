@@ -1,5 +1,6 @@
 import type { User, UserRole } from "../../domain/users/user-entity.js";
 import type { UsersRepo } from "../../domain/users/users-repo.js";
+import { PostgresBetterAuthInstanceSource } from "../sources/better-auth/better-auth-instance-source.js";
 import type {
   BetterAuthUser,
   BetterAuthUserChanges,
@@ -8,7 +9,9 @@ import type {
 import { InsaengPluginSource } from "../sources/better-auth/insaeng-plugin-source.js";
 
 function toUserRole(role: string | undefined): UserRole {
-  return role === "admin" ? "admin" : "user";
+  return PostgresBetterAuthInstanceSource.parseRoles(role).includes("admin")
+    ? "admin"
+    : "user";
 }
 
 function toUser(user: BetterAuthUser): User {

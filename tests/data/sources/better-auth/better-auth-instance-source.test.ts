@@ -556,3 +556,21 @@ describe("PostgresBetterAuthInstanceSource", () => {
     ).rejects.toThrow("Database schema mismatch");
   });
 });
+
+describe("PostgresBetterAuthInstanceSource.parseRoles", () => {
+  it("splits the admin plugin's comma-separated roles and trims each", () => {
+    expect(
+      PostgresBetterAuthInstanceSource.parseRoles("user, admin ,owner"),
+    ).toEqual(["user", "admin", "owner"]);
+  });
+
+  it("reads a single role", () => {
+    expect(PostgresBetterAuthInstanceSource.parseRoles("admin")).toEqual([
+      "admin",
+    ]);
+  });
+
+  it.each([null, undefined, "", " , "])("reads %j as no roles", (role) => {
+    expect(PostgresBetterAuthInstanceSource.parseRoles(role)).toEqual([]);
+  });
+});
