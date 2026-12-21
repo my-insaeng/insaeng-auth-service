@@ -8,9 +8,12 @@ import { SessionAuthenticationMiddleware } from "../../../src/app/http/session-a
 function buildApp() {
   return new HonoHttpServer({
     logger: pino({ level: "silent" }),
-    authentication: new SessionAuthenticationMiddleware({
-      execute: () => Promise.resolve(undefined),
-    }),
+    authentication: new SessionAuthenticationMiddleware(
+      {
+        execute: () => Promise.resolve(undefined),
+      },
+      "__Secure-better-auth.session_token",
+    ),
     publicRoutes: [new HealthRoute(() => true)],
   }).app;
 }

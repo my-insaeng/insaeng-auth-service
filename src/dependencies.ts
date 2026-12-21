@@ -203,7 +203,10 @@ export function createDependencies(
   // App
   const server: HttpServer = new HonoHttpServer({
     logger,
-    authentication: new SessionAuthenticationMiddleware(resolveSessionCaller),
+    authentication: new SessionAuthenticationMiddleware(
+      resolveSessionCaller,
+      betterAuthInstance.sessionCookieName,
+    ),
     publicRoutes: [
       new HealthRoute(() => db.ping()),
       new SignInRoute(startSignIn),

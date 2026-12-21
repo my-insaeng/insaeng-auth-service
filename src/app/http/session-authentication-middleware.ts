@@ -34,11 +34,14 @@ function findRoutesWithoutPermission(features: OpenAPIHono): string[] {
 }
 
 export class SessionAuthenticationMiddleware implements HttpAuthentication {
-  readonly securitySchemes = sessionSecuritySchemesSchema;
+  readonly securitySchemes: HttpAuthentication["securitySchemes"];
 
   constructor(
     private readonly resolveSessionCaller: ResolveSessionCallerUseCase,
-  ) {}
+    sessionCookieName: string,
+  ) {
+    this.securitySchemes = sessionSecuritySchemesSchema(sessionCookieName);
+  }
 
   middleware(features: OpenAPIHono): MiddlewareHandler {
     const routesWithoutPermission = findRoutesWithoutPermission(features);

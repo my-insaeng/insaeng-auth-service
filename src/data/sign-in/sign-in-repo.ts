@@ -6,6 +6,17 @@ import {
 import type { SignInRepo } from "../../domain/sign-in/sign-in-repo.js";
 import type { BetterAuthSignInSource } from "../sources/better-auth/better-auth-sign-in-source.js";
 
+function signedAuthorizationQuery(
+  resumeQuery: string | undefined,
+): string | undefined {
+  const query = new URLSearchParams(resumeQuery);
+  if (!query.has("sig")) {
+    return undefined;
+  }
+  query.delete("redirect");
+  return query.toString();
+}
+
 export class BetterAuthSignInRepo implements SignInRepo {
   constructor(private readonly source: BetterAuthSignInSource) {}
 
@@ -13,13 +24,13 @@ export class BetterAuthSignInRepo implements SignInRepo {
     provider,
     callbackUrl,
     errorCallbackUrl,
-    oauthQuery,
+    resumeQuery,
   }: SignInStart): Promise<SignInRedirect> {
     const started = await this.source.signInSocial({
       provider,
       callbackURL: callbackUrl,
       errorCallbackURL: errorCallbackUrl,
-      oauth_query: oauthQuery,
+      oauth_query: signedAuthorizationQuery(resumeQuery),
     });
     if (started === null) {
       throw new InvalidAuthorizationQuery();

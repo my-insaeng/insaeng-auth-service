@@ -64,7 +64,10 @@ function buildApp({
   const banUser = new StubBanUser(banFailure);
   const server = new HonoHttpServer({
     logger: pino({ level: "silent" }),
-    authentication: new SessionAuthenticationMiddleware(new CookieCallers()),
+    authentication: new SessionAuthenticationMiddleware(
+      new CookieCallers(),
+      "__Secure-better-auth.session_token",
+    ),
     publicRoutes: [],
     routes: [new AdminUsersRoute(listUsers, banUser)],
   });
