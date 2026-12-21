@@ -9,7 +9,10 @@ import {
   type HttpAuthentication,
 } from "../../../../src/app/http/http-server.js";
 import { VerifyRoute } from "../../../../src/app/http/verify/verify-route.js";
-import type { GateDecision } from "../../../../src/domain/gate/gate-decision-entity.js";
+import type {
+  GateDecision,
+  GateOutcome,
+} from "../../../../src/domain/gate/gate-decision-entity.js";
 import type {
   VerifyGateRequestInput,
   VerifyGateRequestUseCase,
@@ -17,6 +20,11 @@ import type {
 
 const loginLocation =
   "https://auth.apps.example.test/login?redirect=https%3A%2F%2Fnotes.apps.example.test%2F";
+
+const sessionCookies = [
+  "__Secure-better-auth.session_token=renewed; Max-Age=604800",
+  "__Secure-better-auth.session_data=; Max-Age=0",
+];
 
 class RejectingAuthentication implements HttpAuthentication {
   readonly securitySchemes = {};
@@ -39,11 +47,14 @@ class StubVerifyRequest implements VerifyGateRequestUseCase {
   }
 }
 
-function buildApp(decision: GateDecision): {
+function buildApp(
+  outcome: GateOutcome,
+  setCookies: readonly string[] = [],
+): {
   app: OpenAPIHono;
   verifyRequest: StubVerifyRequest;
 } {
-  const verifyRequest = new StubVerifyRequest(decision);
+  const verifyRequest = new StubVerifyRequest({ ...outcome, setCookies });
   const server = new HonoHttpServer({
     logger: pino({ level: "silent" }),
     authentication: new RejectingAuthentication(),
@@ -177,4 +188,16 @@ describe("VerifyRoute", () => {
       });
     },
   );
+
+  it.each<GateOutcome>([
+    { outcome: "pass", authorization: "Bearer minted" },
+    { outcome: "redirect", location: loginLocation },
+    { outcome: "deny", status: 403, reason: "no_role" },
+  ])("returns every session cookie on $outcome", async (outcome) => {
+    const { app } = buildApp(outcome, sessionCookies);
+
+    const response = await app.request("/verify");
+
+    expect(response.headers.getSetCookie()).toEqual(sessionCookies);
+  });
 });

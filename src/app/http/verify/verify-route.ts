@@ -75,6 +75,9 @@ export class VerifyRoute implements HttpRoute {
       const decision = await this.verifyGateRequest.execute(
         toVerifyGateRequestInput(c.req.valid("header")),
       );
+      for (const cookie of decision.setCookies) {
+        c.header("Set-Cookie", cookie, { append: true });
+      }
       switch (decision.outcome) {
         case "pass":
           c.header("Authorization", decision.authorization);
