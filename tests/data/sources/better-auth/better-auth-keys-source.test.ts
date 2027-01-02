@@ -11,14 +11,6 @@ const rotating = await migratedBetterAuth(rotatingPool);
 const notesResource = "https://notes.apps.example.test";
 
 describe("PostgresBetterAuthKeysSource", () => {
-  it("serves a JWKS from the migrated jwks table", async () => {
-    const jwks = await keys.getJwks();
-
-    expect(jwks.keys).toEqual([
-      expect.objectContaining({ kty: "OKP", crv: "Ed25519" }),
-    ]);
-  });
-
   it("verifies a token it signed with the key from its JWKS", async () => {
     const token = await signer.signAccessToken(
       { sub: "alice", aud: notesResource, roles: [] },

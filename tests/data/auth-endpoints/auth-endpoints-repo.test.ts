@@ -283,6 +283,7 @@ describe("BetterAuthEndpointsRepo get-session forwarding", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toMatch(/application\/json/);
     expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("set-auth-jwt")).toBeNull();
     expect(body.session).not.toHaveProperty("token");
     expect(body.session).toMatchObject({
       id: expect.any(String) as unknown,
