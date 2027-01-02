@@ -44,7 +44,7 @@
     "@hono/zod-openapi": "1.6.3",
     "@insaeng/auth": "0.9.0",
     "better-auth": "1.7.29",
-    "hono": "4.13.23",
+    "hono": "4.13.26",
     "jose": "6.3.0",
     "node-pg-migrate": "9.0.1",
     "openapi3-ts": "4.6.2",
