@@ -100,6 +100,11 @@ describe("BetterAuthEndpointsRepo discovery metadata", () => {
         authorization_endpoint: `${flowBaseUrl}/api/auth/oauth2/authorize`,
         token_endpoint: `${flowBaseUrl}/api/auth/oauth2/token`,
         jwks_uri: `${flowBaseUrl}/api/auth/jwks`,
+        grant_types_supported: [
+          "authorization_code",
+          "refresh_token",
+          "client_credentials",
+        ],
       });
     },
   );
@@ -119,6 +124,7 @@ describe("BetterAuthEndpointsRepo discovery metadata", () => {
 
 describe("BetterAuthEndpointsRepo served discovery metadata", () => {
   const baseUrl = "https://auth.apps.example.test";
+  const deviceCodeGrant = "urn:ietf:params:oauth:grant-type:device_code";
 
   function discoveryMetadataServedFrom(
     metadata: DiscoveryMetadata,
@@ -184,6 +190,30 @@ describe("BetterAuthEndpointsRepo served discovery metadata", () => {
       revocation_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
     });
   });
+
+  it.each([
+    {
+      served: "withholds",
+      deviceAuthorizationPath: "/api/auth/unserved-device-authorization",
+      grantTypes: ["authorization_code"],
+    },
+    {
+      served: "serves",
+      deviceAuthorizationPath: "/api/auth/oauth2/token",
+      grantTypes: ["authorization_code", deviceCodeGrant],
+    },
+  ])(
+    "advertises $grantTypes when the allowlist $served the device authorization endpoint",
+    async ({ deviceAuthorizationPath, grantTypes }) => {
+      const metadata = await discoveryMetadataServedFrom({
+        issuer: baseUrl,
+        device_authorization_endpoint: `${baseUrl}${deviceAuthorizationPath}`,
+        grant_types_supported: ["authorization_code", deviceCodeGrant],
+      });
+
+      expect(metadata).toMatchObject({ grant_types_supported: grantTypes });
+    },
+  );
 
   it("drops client authentication metadata of endpoints it does not serve", async () => {
     const metadata = await discoveryMetadataServedFrom({

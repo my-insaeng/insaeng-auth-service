@@ -39,6 +39,7 @@ const UNOFFERED_FEATURE_KEYS: ReadonlySet<string> = new Set([
   "backchannel_logout_session_supported",
   "dpop_signing_alg_values_supported",
 ]);
+const DEVICE_CODE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";
 const SUPPORTED_CLIENT_AUTH_METHODS = ["none", "private_key_jwt"];
 
 function isServedLocation(location: unknown): boolean {
@@ -63,7 +64,15 @@ function isOffered(key: string, metadata: DiscoveryMetadata): boolean {
   );
 }
 
-function offeredValue(key: string, value: unknown): unknown {
+function offeredValue(key: string, metadata: DiscoveryMetadata): unknown {
+  const value = metadata[key];
+  if (key === "grant_types_supported" && Array.isArray(value)) {
+    return value.filter(
+      (grantType) =>
+        grantType !== DEVICE_CODE_GRANT_TYPE ||
+        isServedLocation(metadata.device_authorization_endpoint),
+    );
+  }
   if (key === "prompt_values_supported" && Array.isArray(value)) {
     return value.filter((prompt) =>
       InsaengPluginSource.supportedPrompts.includes(prompt),
@@ -79,9 +88,9 @@ function servedDiscoveryMetadata(
   metadata: DiscoveryMetadata,
 ): DiscoveryMetadata {
   return Object.fromEntries(
-    Object.entries(metadata)
-      .filter(([key]) => isOffered(key, metadata))
-      .map(([key, value]) => [key, offeredValue(key, value)]),
+    Object.keys(metadata)
+      .filter((key) => isOffered(key, metadata))
+      .map((key) => [key, offeredValue(key, metadata)]),
   );
 }
 
