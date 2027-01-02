@@ -22,6 +22,15 @@ const jobsClient = {
   resource: "https://jobs.apps.example.test",
 };
 
+const nativeClient = {
+  clientId: "native-cli",
+  redirectUris: [
+    "http://127.0.0.1/callback",
+    "http://localhost:8765/callback?from=cli",
+    "http://[::1]/callback",
+  ],
+};
+
 async function signingKey(kid: string) {
   const { publicKey, privateKey } = await generateKeyPair("EdDSA", {
     crv: "Ed25519",
@@ -100,6 +109,17 @@ beforeAll(async () => {
         scope: "openid offline_access",
         skip_consent: true,
         resources: [jobsClient.resource],
+      },
+    }),
+  );
+  await requestedClientId.run(nativeClient.clientId, () =>
+    instance.auth.api.adminCreateOAuthClient({
+      headers,
+      body: {
+        application_type: "native",
+        token_endpoint_auth_method: "none",
+        redirect_uris: nativeClient.redirectUris,
+        grant_types: ["authorization_code"],
       },
     }),
   );
@@ -247,9 +267,44 @@ describe("InsaengPluginSource authorize prompts", () => {
   );
 
   it.each([
+    "http://127.0.0.1/callback",
+    "http://127.0.0.1:54321/callback",
+    "http://localhost:54321/callback?from=cli",
+    "http://[::1]:54321/callback",
+  ])(
+    "refuses an unsupported prompt at the loopback redirect %s",
+    async (redirectUri) => {
+      const response = await authorize({
+        client_id: nativeClient.clientId,
+        redirect_uri: redirectUri,
+        prompt: "create",
+      });
+      const location = redirectedTo(response);
+
+      expect(response.status).toBe(302);
+      expect(location.href.startsWith(redirectUri)).toBe(true);
+      expect(location.searchParams.get("error")).toBe("invalid_request");
+    },
+  );
+
+  it.each([
     { redirect_uri: "https://attacker.example.test/callback" },
+    { redirect_uri: "https://jobs.apps.example.test:8443/callback" },
     { client_id: "unknown-client" },
     { redirect_uri: null },
+    ...[
+      "http://127.0.0.1:54321/elsewhere",
+      "http://127.0.0.1:54321/callback?extra=1",
+      "http://127.0.0.1:54321/callback#fragment",
+      "https://127.0.0.1:54321/callback",
+      "http://127.0.0.2:54321/callback",
+      "http://127.0.0.1:99999/callback",
+      "http://127.0.0.1:54321@attacker.example.test/callback",
+      "http://127.0.0.1.attacker.example.test/callback",
+    ].map((redirect_uri) => ({
+      client_id: nativeClient.clientId,
+      redirect_uri,
+    })),
   ])(
     "refuses an unsupported prompt without redirecting for %o",
     async (changes) => {
