@@ -26,6 +26,7 @@ import { FakeTokenMinterRepo } from "../../../support/tokens/fake-repo.js";
 
 const notes = anApp();
 const cookieHeader = "__Secure-better-auth.session_token=abc";
+const renewedCookie = `${cookieHeader}; Max-Age=604800`;
 const now = new Date("2026-01-01T00:00:00.000Z");
 const htmlAccept = "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8";
 const loginLocation =
@@ -69,7 +70,7 @@ function buildVerifyGateRequest({
   const verifyGateRequest = new VerifyGateRequestUseCaseImpl(
     new FakeRegistryStoreRepo({ apps }),
     bearers,
-    new FakeSessionsRepo({ [cookieHeader]: session }),
+    new FakeSessionsRepo({ [cookieHeader]: session }, [renewedCookie]),
     principalRoles,
     tokenMinter,
     {
@@ -99,11 +100,20 @@ function buildVerifyGateRequest({
 const minted: GateDecision = {
   outcome: "pass",
   authorization: "Bearer minted-for-alice",
+  setCookies: [renewedCookie],
 };
-const signIn: GateDecision = { outcome: "redirect", location: loginLocation };
+const signIn: GateDecision = {
+  outcome: "redirect",
+  location: loginLocation,
+  setCookies: [],
+};
 
-function denied(status: 401 | 403, reason: GateDenialReason): GateDecision {
-  return { outcome: "deny", status, reason };
+function denied(
+  status: 401 | 403,
+  reason: GateDenialReason,
+  setCookies: readonly string[] = [],
+): GateDecision {
+  return { outcome: "deny", status, reason, setCookies };
 }
 
 const outcomes: {
@@ -135,7 +145,11 @@ const outcomes: {
       method: "POST",
       authorizationHeader: "bearer  token-for-notes ",
     },
-    decision: { outcome: "pass", authorization: "bearer  token-for-notes " },
+    decision: {
+      outcome: "pass",
+      authorization: "bearer  token-for-notes ",
+      setCookies: [],
+    },
   },
   {
     name: "a bad bearer token, even with a session",
@@ -178,13 +192,13 @@ const outcomes: {
     name: "a session with no role, even an admin's",
     world: { session: aSession({ roles: ["admin"] }), grants: [todoOwner] },
     request: { cookieHeader, acceptHeader: htmlAccept },
-    decision: denied(403, "no_role"),
+    decision: denied(403, "no_role", [renewedCookie]),
   },
   {
     name: "a banned user",
     world: { session: aSession({ banned: true }) },
     request: { cookieHeader, acceptHeader: htmlAccept },
-    decision: denied(403, "banned"),
+    decision: denied(403, "banned", [renewedCookie]),
   },
   {
     name: "a user whose ban has lapsed",
@@ -200,12 +214,12 @@ const outcomes: {
       originHeader: "https://todo.apps.jaewonyang.com",
       secFetchSiteHeader: "same-site",
     },
-    decision: denied(403, "cross_site_request"),
+    decision: denied(403, "cross_site_request", [renewedCookie]),
   },
   {
     name: "a session request with no method",
     request: { method: undefined, cookieHeader },
-    decision: denied(403, "cross_site_request"),
+    decision: denied(403, "cross_site_request", [renewedCookie]),
   },
   {
     name: "no credential on an HTML request",
@@ -220,13 +234,13 @@ const outcomes: {
   {
     name: "an unknown session on an HTML request",
     request: { acceptHeader: htmlAccept, cookieHeader: "other=1" },
-    decision: signIn,
+    decision: { ...signIn, setCookies: [renewedCookie] },
   },
   {
     name: "an expired session on a non-HTML request",
     world: { session: aSession({}, now) },
     request: { cookieHeader },
-    decision: denied(401, "no_live_session"),
+    decision: denied(401, "no_live_session", [renewedCookie]),
   },
   {
     name: "an unsafe original URL on an HTML request",
@@ -238,6 +252,7 @@ const outcomes: {
       outcome: "redirect",
       location:
         "https://auth.apps.jaewonyang.com/login?redirect=https%3A%2F%2Fauth.apps.jaewonyang.com",
+      setCookies: [],
     },
   },
 ];

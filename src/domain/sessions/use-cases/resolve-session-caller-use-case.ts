@@ -7,8 +7,13 @@ import {
 } from "../session-entity.js";
 import type { SessionsRepo } from "../sessions-repo.js";
 
+export interface ResolvedSessionCaller {
+  readonly caller: Principal | undefined;
+  readonly setCookies: readonly string[];
+}
+
 export interface ResolveSessionCallerUseCase {
-  execute(cookieHeader: string | undefined): Promise<Principal | undefined>;
+  execute(cookieHeader: string | undefined): Promise<ResolvedSessionCaller>;
 }
 
 export class ResolveSessionCallerUseCaseImpl implements ResolveSessionCallerUseCase {
@@ -19,8 +24,13 @@ export class ResolveSessionCallerUseCaseImpl implements ResolveSessionCallerUseC
 
   async execute(
     cookieHeader: string | undefined,
-  ): Promise<Principal | undefined> {
-    const { current } = await this.repo.findByCookieHeader(cookieHeader);
+  ): Promise<ResolvedSessionCaller> {
+    const { current, setCookies } =
+      await this.repo.findByCookieHeader(cookieHeader);
+    return { caller: this.liveCaller(current), setCookies };
+  }
+
+  private liveCaller(current: Session | null): Principal | undefined {
     if (current === null || !this.isLive(current)) {
       return undefined;
     }

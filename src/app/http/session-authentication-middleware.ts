@@ -51,9 +51,12 @@ export class SessionAuthenticationMiddleware implements HttpAuthentication {
       );
     }
     return createMiddleware<AuthEnv>(async (c, next) => {
-      const caller = await this.resolveSessionCaller.execute(
+      const { caller, setCookies } = await this.resolveSessionCaller.execute(
         c.req.header("Cookie"),
       );
+      for (const cookie of setCookies) {
+        c.header("Set-Cookie", cookie, { append: true });
+      }
       if (caller === undefined) {
         throw new Unauthenticated();
       }

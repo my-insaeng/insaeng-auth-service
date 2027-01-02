@@ -6,7 +6,10 @@ import {
 } from "../../redirects/redirect-entity.js";
 import type { AppsRepo } from "../../registry/apps-repo.js";
 import { appIdentity } from "../../registry/registry-entity.js";
-import { sessionStanding } from "../../sessions/session-entity.js";
+import {
+  type Session,
+  sessionStanding,
+} from "../../sessions/session-entity.js";
 import type { SessionsRepo } from "../../sessions/sessions-repo.js";
 import { accessTokenClaims } from "../../tokens/token-entity.js";
 import type { TokenMinterRepo } from "../token-minter-repo.js";
@@ -18,6 +21,7 @@ import {
   isSameOriginRequest,
   type GateDecision,
   type GateDenialReason,
+  type GateOutcome,
 } from "../gate-decision-entity.js";
 
 const MINTED_TOKEN_LIFETIME_SECONDS = 300;
@@ -56,15 +60,20 @@ export class VerifyGateRequestUseCaseImpl implements VerifyGateRequestUseCase {
   async execute(input: VerifyGateRequestInput): Promise<GateDecision> {
     const app = await this.enabledAppIdentity(input.host);
     if (app === undefined) {
-      return deny(403, "unknown_app");
+      return withoutCookies(deny(403, "unknown_app"));
     }
     if (isPresentHeader(input.authorizationHeader)) {
-      return this.verifyBearer(app, input.authorizationHeader);
+      return withoutCookies(
+        await this.verifyBearer(app, input.authorizationHeader),
+      );
     }
     if (isPresentHeader(input.cookieHeader)) {
-      return this.verifySession(app, input.cookieHeader, input);
+      const { current, setCookies } = await this.sessions.findByCookieHeader(
+        input.cookieHeader,
+      );
+      return { ...(await this.verifySession(app, current, input)), setCookies };
     }
-    return this.signInOrDeny("no_credentials", input);
+    return withoutCookies(this.signInOrDeny("no_credentials", input));
   }
 
   private async enabledAppIdentity(
@@ -83,7 +92,7 @@ export class VerifyGateRequestUseCaseImpl implements VerifyGateRequestUseCase {
   private async verifyBearer(
     app: string,
     authorizationHeader: string,
-  ): Promise<GateDecision> {
+  ): Promise<GateOutcome> {
     const token = bearerToken(authorizationHeader);
     const principal =
       token === undefined
@@ -96,10 +105,9 @@ export class VerifyGateRequestUseCaseImpl implements VerifyGateRequestUseCase {
 
   private async verifySession(
     app: string,
-    cookieHeader: string,
+    current: Session | null,
     input: VerifyGateRequestInput,
-  ): Promise<GateDecision> {
-    const { current } = await this.sessions.findByCookieHeader(cookieHeader);
+  ): Promise<GateOutcome> {
     if (current === null) {
       return this.signInOrDeny("no_live_session", input);
     }
@@ -131,7 +139,7 @@ export class VerifyGateRequestUseCaseImpl implements VerifyGateRequestUseCase {
   private signInOrDeny(
     reason: "no_credentials" | "no_live_session",
     { acceptHeader, originalUrl }: VerifyGateRequestInput,
-  ): GateDecision {
+  ): GateOutcome {
     return acceptsHtml(acceptHeader)
       ? { outcome: "redirect", location: this.loginLocation(originalUrl) }
       : deny(401, reason);
@@ -148,10 +156,14 @@ export class VerifyGateRequestUseCaseImpl implements VerifyGateRequestUseCase {
   }
 }
 
-function pass(authorization: string): GateDecision {
+function withoutCookies(outcome: GateOutcome): GateDecision {
+  return { ...outcome, setCookies: [] };
+}
+
+function pass(authorization: string): GateOutcome {
   return { outcome: "pass", authorization };
 }
 
-function deny(status: 401 | 403, reason: GateDenialReason): GateDecision {
+function deny(status: 401 | 403, reason: GateDenialReason): GateOutcome {
   return { outcome: "deny", status, reason };
 }
