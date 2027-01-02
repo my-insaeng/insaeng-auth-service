@@ -10,6 +10,7 @@ import {
 import { makeSignature } from "better-auth/crypto";
 import { signJWT } from "better-auth/plugins/jwt";
 import { z } from "zod";
+import { isBanActive } from "../../../domain/sessions/session-entity.js";
 
 const systemRole = "insaeng-system";
 
@@ -193,6 +194,74 @@ async function isRegisteredRedirect(
   );
 }
 
+interface AuthorizationRefusal {
+  error: string;
+  description: string;
+  issuer: string;
+}
+
+async function authorizationRefusal(
+  ctx: { context: AuthContext; query?: unknown },
+  { error, description, issuer }: AuthorizationRefusal,
+): Promise<URL> {
+  const query = authorizationQuerySchema.safeParse(ctx.query);
+  if (
+    !query.success ||
+    !(await isRegisteredRedirect(
+      ctx.context,
+      query.data.client_id,
+      query.data.redirect_uri,
+    ))
+  ) {
+    throw new APIError("BAD_REQUEST", {
+      error,
+      error_description: description,
+    });
+  }
+  return oauthErrorUrl({
+    redirectUri: query.data.redirect_uri,
+    error,
+    description,
+    state: query.data.state,
+    issuer,
+  });
+}
+
+const bannedUserDescription = "the user is banned";
+
+const banSchema = z.object({
+  banned: z.boolean().nullish(),
+  banExpires: z.date().nullish(),
+});
+
+function isBannedUser(user: unknown): boolean {
+  const { banned, banExpires } = banSchema.parse(user);
+  return isBanActive(
+    { banned: banned ?? false, banExpires: banExpires ?? null },
+    new Date(),
+  );
+}
+
+const authorizationCodeSchema = z.object({ code: z.string() });
+
+const authorizationCodeGrantSchema = z.object({ userId: z.string() });
+
+async function authorizationCodeUser(
+  context: AuthContext,
+  code: string,
+): Promise<unknown> {
+  const verification = await context.internalAdapter.findVerificationValue(
+    storedTokenValue(code),
+  );
+  if (verification === null) {
+    return null;
+  }
+  const { userId } = authorizationCodeGrantSchema.parse(
+    JSON.parse(verification.value),
+  );
+  return context.internalAdapter.findUserById(userId);
+}
+
 export class InsaengPluginSource implements BetterAuthPlugin {
   static readonly consentRequiredPath = "/insaeng/consent-required";
   static readonly systemRole = systemRole;
@@ -214,29 +283,55 @@ export class InsaengPluginSource implements BetterAuthPlugin {
           if (refused.length === 0) {
             return;
           }
-          const description = `prompt ${refused.join(" ")} is not supported`;
-          const query = authorizationQuerySchema.safeParse(ctx.query);
-          if (
-            !query.success ||
-            !(await isRegisteredRedirect(
-              ctx.context,
-              query.data.client_id,
-              query.data.redirect_uri,
-            ))
-          ) {
-            throw new APIError("BAD_REQUEST", {
-              error: "invalid_request",
-              error_description: description,
-            });
-          }
-          const refusal = oauthErrorUrl({
-            redirectUri: query.data.redirect_uri,
+          const refusal = await authorizationRefusal(ctx, {
             error: "invalid_request",
-            description,
-            state: query.data.state,
+            description: `prompt ${refused.join(" ")} is not supported`,
             issuer: this.options.issuer,
           });
           throw ctx.redirect(refusal.toString());
+        }),
+      },
+      {
+        matcher: (ctx: { path?: string }) => ctx.path === "/oauth2/authorize",
+        handler: createAuthMiddleware(async (ctx) => {
+          const { internalAdapter, authCookies, secret } = ctx.context;
+          const sessionToken = await ctx.getSignedCookie(
+            authCookies.sessionToken.name,
+            secret,
+          );
+          const current =
+            ctx.context.session ??
+            (sessionToken
+              ? await internalAdapter.findSession(sessionToken)
+              : null);
+          if (current === null || !isBannedUser(current.user)) {
+            return;
+          }
+          const refusal = await authorizationRefusal(ctx, {
+            error: "access_denied",
+            description: bannedUserDescription,
+            issuer: this.options.issuer,
+          });
+          throw ctx.redirect(refusal.toString());
+        }),
+      },
+      {
+        matcher: (ctx: { path?: string }) => ctx.path === "/oauth2/token",
+        handler: createAuthMiddleware(async (ctx) => {
+          const presented = authorizationCodeSchema.safeParse(ctx.body);
+          if (!presented.success) {
+            return;
+          }
+          const user = await authorizationCodeUser(
+            ctx.context,
+            presented.data.code,
+          );
+          if (user !== null && isBannedUser(user)) {
+            throw new APIError("BAD_REQUEST", {
+              error: "invalid_grant",
+              error_description: bannedUserDescription,
+            });
+          }
         }),
       },
       {
