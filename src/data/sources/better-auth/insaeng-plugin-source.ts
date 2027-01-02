@@ -156,6 +156,23 @@ async function consentRefusalUrl(
   });
 }
 
+const loopbackOrigin =
+  /^(http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]))(?::\d*)?(?=[/?]|$)/;
+
+function withoutLoopbackPort(redirectUri: string): string {
+  return redirectUri.replace(loopbackOrigin, "$1");
+}
+
+function matchesRegisteredRedirect(
+  registered: string,
+  requested: string,
+): boolean {
+  return (
+    URL.canParse(requested) &&
+    withoutLoopbackPort(registered) === withoutLoopbackPort(requested)
+  );
+}
+
 async function isRegisteredRedirect(
   context: AuthContext,
   clientId: string,
@@ -170,7 +187,9 @@ async function isRegisteredRedirect(
   return (
     client.success &&
     client.data.disabled !== true &&
-    client.data.redirectUris.includes(redirectUri)
+    client.data.redirectUris.some((registered) =>
+      matchesRegisteredRedirect(registered, redirectUri),
+    )
   );
 }
 
