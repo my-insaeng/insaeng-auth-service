@@ -4,6 +4,7 @@ import { createMiddleware } from "hono/factory";
 import {
   createLocalJWKSet,
   decodeJwt,
+  decodeProtectedHeader,
   exportJWK,
   generateKeyPair,
   jwtVerify,
@@ -90,28 +91,6 @@ async function post(
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(form),
   });
-}
-
-async function registerServiceClient(): Promise<void> {
-  const headers = await flow.sessionHeaders(
-    PostgresBetterAuthInstanceSource.defaultSystemUserId,
-  );
-  const jwk = { ...(await exportJWK(publicKey)), kid: service.kid };
-  await PostgresBetterAuthInstanceSource.requestedClientId.run(
-    service.clientId,
-    () =>
-      instance.auth.api.adminCreateOAuthClient({
-        headers,
-        body: {
-          token_endpoint_auth_method: "private_key_jwt",
-          jwks: { keys: [{ ...jwk, alg: "EdDSA", use: "sig" }] },
-          grant_types: ["client_credentials"],
-          client_credentials_scopes: ["service"],
-          skip_consent: true,
-          resources: [cli.resource],
-        },
-      }),
-  );
 }
 
 async function registerDeviceClient(): Promise<void> {
@@ -212,6 +191,20 @@ async function getWith(
   return app.request(`${flowBaseUrl}${path}`, { headers });
 }
 
+async function startGoogleSignIn() {
+  const started = await signIn.signInSocial({
+    provider: "google",
+    callbackURL: "https://notes.apps.example.test/",
+    errorCallbackURL: "https://notes.apps.example.test/",
+  });
+  const googleUrl = new URL(started?.url ?? "");
+  return {
+    googleUrl,
+    state: googleUrl.searchParams.get("state") ?? "",
+    setCookies: started?.setCookies ?? [],
+  };
+}
+
 function refresh(refreshToken: string): Promise<Response> {
   return post("/api/auth/oauth2/token", {
     grant_type: "refresh_token",
@@ -223,31 +216,10 @@ function refresh(refreshToken: string): Promise<Response> {
 
 beforeAll(async () => {
   await flow.registerPublicClient(cli, "insaeng CLI");
-  await registerServiceClient();
   await registerDeviceClient();
 });
 
 describe("AuthEndpointsRoute", () => {
-  it("issues a client-credentials token to a private_key_jwt client", async () => {
-    const response = await post("/api/auth/oauth2/token", {
-      grant_type: "client_credentials",
-      client_id: service.clientId,
-      client_assertion_type:
-        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
-      client_assertion: await clientAssertion(),
-      resource: cli.resource,
-    });
-    const tokens = (await response.json()) as Record<string, string>;
-
-    expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(decodeJwt(tokens.access_token ?? "")).toMatchObject({
-      client_id: service.clientId,
-      aud: cli.resource,
-      scope: "service",
-    });
-  });
-
   it("rotates a refresh token", async () => {
     const refreshToken = await signedInRefreshToken();
 
@@ -357,13 +329,34 @@ describe("AuthEndpointsRoute", () => {
     });
   });
 
+  it("starts Google sign-in and returns a declined one to the app with its error", async () => {
+    const { googleUrl, state, setCookies } = await startGoogleSignIn();
+
+    const response = await getWith(
+      `/api/auth/callback/google?state=${state}&error=access_denied`,
+      new Headers({ cookie: setCookies[0]?.split(";")[0] ?? "" }),
+    );
+
+    expect(googleUrl.origin).toBe("https://accounts.google.com");
+    expect(googleUrl.searchParams.get("redirect_uri")).toBe(
+      `${flowBaseUrl}/api/auth/callback/google`,
+    );
+    expect(setCookies).toEqual([
+      expect.stringMatching(
+        /^__Secure-better-auth\.state=.+; Max-Age=300; Domain=apps\.example\.test; Path=\/; HttpOnly; Secure; SameSite=Lax$/,
+      ),
+    ]);
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(
+      "https://notes.apps.example.test/?error=access_denied",
+    );
+    expect(response.headers.getSetCookie()).toEqual([
+      "__Secure-better-auth.state=; Max-Age=0; Domain=apps.example.test; Path=/; HttpOnly; Secure; SameSite=Lax",
+    ]);
+  });
+
   it("refuses a Google callback whose state cookie is missing", async () => {
-    const started = await signIn.signInSocial({
-      provider: "google",
-      callbackURL: "https://notes.apps.example.test/",
-      errorCallbackURL: "https://notes.apps.example.test/",
-    });
-    const state = new URL(started?.url ?? "").searchParams.get("state") ?? "";
+    const { state } = await startGoogleSignIn();
 
     const response = await getWith(
       `/api/auth/callback/google?state=${state}&code=code-1`,
@@ -386,9 +379,7 @@ describe("AuthEndpointsRoute", () => {
     expect(response.status).toBe(200);
     expect(response.headers.getSetCookie()).toEqual(
       expect.arrayContaining([
-        expect.stringMatching(
-          /^__Secure-better-auth\.session_token=; Max-Age=0;/,
-        ),
+        "__Secure-better-auth.session_token=; Max-Age=0; Domain=apps.example.test; Path=/; HttpOnly; Secure; SameSite=Lax",
       ]),
     );
     await expect(session.json()).resolves.toBeNull();
@@ -413,21 +404,6 @@ describe("AuthEndpointsRoute", () => {
     await expect(session.json()).resolves.not.toBeNull();
   });
 
-  it("answers get-session with the session and no set-auth-jwt header", async () => {
-    const userId = await flow.createUser();
-
-    const response = await getWith(
-      "/api/auth/get-session",
-      await signedInBrowser(userId),
-    );
-
-    expect(response.status).toBe(200);
-    expect(response.headers.get("set-auth-jwt")).toBeNull();
-    await expect(response.json()).resolves.toMatchObject({
-      user: { id: userId },
-    });
-  });
-
   it("issues a session JWT that verifies against the served JWKS", async () => {
     const userId = await flow.createUser();
 
@@ -437,25 +413,32 @@ describe("AuthEndpointsRoute", () => {
     );
     const jwks = await getWith("/api/auth/jwks");
     const { token: jwt } = (await token.json()) as { token: string };
-    const { payload } = await jwtVerify(
-      jwt,
-      createLocalJWKSet((await jwks.json()) as JSONWebKeySet),
-    );
+    const keySet = (await jwks.json()) as JSONWebKeySet;
+    const { payload } = await jwtVerify(jwt, createLocalJWKSet(keySet));
 
     expect(token.status).toBe(200);
+    expect(keySet.keys).toEqual([
+      expect.objectContaining({ kty: "OKP", crv: "Ed25519" }),
+    ]);
     expect(payload.sub).toBe(userId);
   });
 
-  it("gives a banned user no session, no token and no new session", async () => {
+  it("gives a banned user no session, no token, no refresh and no new session", async () => {
     const userId = await flow.createUser();
     const headers = await signedInBrowser(userId);
+    const signedIn = await flow.signInWithPkce(userId, cli);
 
     await new BetterAuthUsersRepo(users).setBanned(userId, true);
     const session = await getWith("/api/auth/get-session", headers);
     const token = await getWith("/api/auth/token", headers);
+    const refreshed = await refresh(signedIn.body.refresh_token ?? "");
 
     await expect(session.json()).resolves.toBeNull();
     expect(token.status).toBe(401);
+    expect(refreshed.status).toBe(400);
+    await expect(refreshed.json()).resolves.toMatchObject({
+      error: "invalid_grant",
+    });
     await expect(flow.sessionHeaders(userId)).rejects.toMatchObject({
       body: { code: "BANNED_USER" },
     });
@@ -598,11 +581,17 @@ describe("AuthEndpointsRoute access-token roles", () => {
       resource: notes.identity,
     });
     const tokens = (await response.json()) as Record<string, string>;
+    const claims = decodeJwt(tokens.access_token ?? "");
 
-    expect(decodeJwt(tokens.access_token ?? "")).toMatchObject({
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(decodeProtectedHeader(tokens.access_token ?? "").typ).toBe("at+jwt");
+    expect(claims).toMatchObject({
       client_id: service.clientId,
       aud: notes.identity,
+      scope: "service",
       roles: ["reader"],
     });
+    expect((claims.exp ?? 0) - (claims.iat ?? 0)).toBe(300);
   });
 });

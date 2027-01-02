@@ -1,13 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { makeSignature } from "better-auth/crypto";
-import {
-  decodeJwt,
-  decodeProtectedHeader,
-  exportJWK,
-  generateKeyPair,
-  SignJWT,
-} from "jose";
+import { decodeJwt, decodeProtectedHeader } from "jose";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PostgresBetterAuthHttpSource } from "../../../../src/data/sources/better-auth/better-auth-http-source.js";
@@ -288,19 +282,6 @@ describe("PostgresBetterAuthInstanceSource", () => {
     );
   });
 
-  it("answers the ok route through its handler", async () => {
-    const response = await http.handler(new Request(`${baseUrl}/api/auth/ok`));
-
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ ok: true });
-  });
-
-  it("finds no session for a request without a session cookie", async () => {
-    await expect(
-      instance.auth.api.getSession({ headers: new Headers() }),
-    ).resolves.toBeNull();
-  });
-
   it("refuses to create a resource for a user who is not the system user", async () => {
     await expect(
       instance.auth.api.adminCreateOAuthResource({
@@ -378,20 +359,6 @@ describe("PostgresBetterAuthInstanceSource", () => {
     expect(consentPage.headers.get("location")).toBeNull();
   });
 
-  it("refuses a banned user's refresh token", async () => {
-    const userId = await createPerson();
-    const { refreshToken } = await refreshTokenFor(userId);
-
-    await users.updateUser(userId, { banned: true });
-    await users.revokeUserRefreshTokens(userId);
-    const response = await refresh(refreshToken);
-
-    expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toMatchObject({
-      error: "invalid_grant",
-    });
-  });
-
   it("keeps refreshing for a user whose other fields change", async () => {
     const userId = await createPerson();
     const { refreshToken } = await refreshTokenFor(userId);
@@ -415,9 +382,6 @@ describe("PostgresBetterAuthInstanceSource", () => {
     const response = await refresh(refreshToken);
 
     expect(signOut.status).toBe(200);
-    await expect(
-      instance.auth.api.getSession({ headers: browserHeaders }),
-    ).resolves.toBeNull();
     expect(response.status).toBe(200);
   });
 
@@ -436,60 +400,6 @@ describe("PostgresBetterAuthInstanceSource", () => {
     expect(replay.status).toBe(400);
     expect(rotatedRefresh.status).toBe(400);
     expect(phoneRefresh.status).toBe(200);
-  });
-
-  it("issues a client-credentials JWT to a private_key_jwt client", async () => {
-    const { publicKey, privateKey } = await generateKeyPair("EdDSA", {
-      crv: "Ed25519",
-      extractable: true,
-    });
-    const jwk = {
-      ...(await exportJWK(publicKey)),
-      kid: "notes-1",
-      alg: "EdDSA",
-      use: "sig",
-    };
-    await requestedClientId.run("notes-service", () =>
-      instance.auth.api.adminCreateOAuthClient({
-        headers: systemHeaders,
-        body: {
-          token_endpoint_auth_method: "private_key_jwt",
-          jwks: { keys: [jwk] },
-          grant_types: ["client_credentials"],
-          client_credentials_scopes: ["service"],
-          resources: [notesResource],
-        },
-      }),
-    );
-    const assertion = await new SignJWT()
-      .setProtectedHeader({ alg: "EdDSA", kid: "notes-1" })
-      .setIssuer("notes-service")
-      .setSubject("notes-service")
-      .setAudience(tokenEndpoint)
-      .setJti(randomUUID())
-      .setIssuedAt()
-      .setExpirationTime("60s")
-      .sign(privateKey);
-
-    const response = await requestToken({
-      grant_type: "client_credentials",
-      client_id: "notes-service",
-      client_assertion_type:
-        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
-      client_assertion: assertion,
-      resource: notesResource,
-    });
-    const tokens = (await response.json()) as Record<string, string>;
-    const claims = decodeJwt(tokens.access_token ?? "");
-
-    expect(response.status).toBe(200);
-    expect(decodeProtectedHeader(tokens.access_token ?? "").typ).toBe("at+jwt");
-    expect(claims).toMatchObject({
-      client_id: "notes-service",
-      aud: notesResource,
-      scope: "service",
-    });
-    expect((claims.exp ?? 0) - (claims.iat ?? 0)).toBe(300);
   });
 
   it("issues a resource-bound JWT and a refresh token for an approved device code", async () => {

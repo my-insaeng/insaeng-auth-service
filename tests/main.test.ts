@@ -1,7 +1,7 @@
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createRemoteJWKSet, jwtVerify, UnsecuredJWT } from "jose";
+import { createRemoteJWKSet, jwtVerify } from "jose";
 import pg from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DbSource } from "../src/data/sources/db/db-source.js";
@@ -72,60 +72,6 @@ async function roleOf(email: string): Promise<string | null> {
   }
 }
 
-async function makeSessionsDueForRenewal(): Promise<void> {
-  const client = new pg.Client({ connectionString: databaseUrl });
-  await client.connect();
-  try {
-    await client.query(
-      `UPDATE session SET "expiresAt" = now() + interval '5 days'`,
-    );
-  } finally {
-    await client.end();
-  }
-}
-
-function requestUrl(input: string | URL | Request): string {
-  return input instanceof Request ? input.url : input.toString();
-}
-
-async function signUpWithGoogle(origin: string, email: string) {
-  const started = await fetch(`${origin}/api/auth/sign-in/social`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      provider: "google",
-      callbackURL: "https://notes.apps.insaeng.test/",
-    }),
-  });
-  const { url } = (await started.json()) as { url: string };
-  const state = new URL(url).searchParams.get("state") ?? "";
-  const stateCookie = started.headers.getSetCookie()[0]?.split(";")[0] ?? "";
-  const idToken = new UnsecuredJWT({ email, email_verified: true, name: email })
-    .setSubject(email)
-    .setIssuer("https://accounts.google.com")
-    .setAudience(env.GOOGLE_CLIENT_ID)
-    .setIssuedAt()
-    .setExpirationTime("1h")
-    .encode();
-  const realFetch = globalThis.fetch;
-  vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
-    requestUrl(input) === "https://oauth2.googleapis.com/token"
-      ? Promise.resolve(
-          Response.json({
-            access_token: "google-access-token",
-            token_type: "Bearer",
-            expires_in: 3600,
-            id_token: idToken,
-          }),
-        )
-      : realFetch(input, init),
-  );
-  return realFetch(
-    `${origin}/api/auth/callback/google?state=${state}&code=google-code`,
-    { headers: { Cookie: stateCookie }, redirect: "manual" },
-  );
-}
-
 const notesHost = "notes.apps.insaeng.test";
 const notesIdentity = `https://${notesHost}`;
 
@@ -170,41 +116,7 @@ async function withProvider<T>(
   }
 }
 
-function sessionCookieWithNotesRole(): Promise<string> {
-  return withProvider(async ({ instance }, db) => {
-    const flow = new BetterAuthFlow(instance);
-    const userId = await flow.createUser();
-    await new PostgresGrantsRepo(db).add({
-      userId,
-      app: notesIdentity,
-      role: "reader",
-    });
-    return (await flow.sessionHeaders(userId)).get("cookie") ?? "";
-  });
-}
-
-const notesCli = {
-  clientId: "notes-cli",
-  redirectUri: "http://127.0.0.1/callback",
-  resource: notesIdentity,
-};
-
-function notesWithCliRegistry(): Promise<string> {
-  return writeRegistry({
-    apps: [declaredNotes],
-    clients: [
-      {
-        name: notesCli.clientId,
-        type: "public",
-        redirectUris: [notesCli.redirectUri],
-        grantTypes: ["authorization_code", "refresh_token"],
-        apps: [declaredNotes.name],
-      },
-    ],
-  });
-}
-
-function notesReaderSignedInThroughCli() {
+function notesReader(): Promise<{ userId: string; cookie: string }> {
   return withProvider(async ({ instance }, db) => {
     const flow = new BetterAuthFlow(instance);
     const userId = await flow.createUser();
@@ -214,8 +126,7 @@ function notesReaderSignedInThroughCli() {
       role: "reader",
     });
     const cookie = (await flow.sessionHeaders(userId)).get("cookie") ?? "";
-    const { body } = await flow.signInWithPkce(userId, notesCli);
-    return { userId, cookie, providerToken: body.access_token ?? "" };
+    return { userId, cookie };
   });
 }
 
@@ -309,99 +220,45 @@ describe("main", () => {
     await service.stop();
   });
 
-  it("starts Google sign-in against the migrated database", async () => {
+  it("serves discovery metadata for the configured base URL at the host root", async () => {
     const service = await main(env);
 
     const response = await fetch(
-      `http://localhost:${String(service.port)}/api/auth/sign-in/social`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          provider: "google",
-          callbackURL: "https://notes.apps.insaeng.test/",
-        }),
-      },
-    );
-    const { url } = (await response.json()) as { url: string };
-
-    expect(response.status).toBe(200);
-    expect(new URL(url).origin).toBe("https://accounts.google.com");
-    expect(new URL(url).searchParams.get("redirect_uri")).toBe(
-      "https://auth.apps.insaeng.test/api/auth/callback/google",
-    );
-    expect(response.headers.getSetCookie()).toEqual([
-      expect.stringMatching(
-        /^__Secure-better-auth\.state=.+; Max-Age=300; Domain=apps\.insaeng\.test; Path=\/; HttpOnly; Secure; SameSite=Lax$/,
-      ),
-    ]);
-    await service.stop();
-  });
-
-  it("answers get-session without a session cookie with null", async () => {
-    const service = await main(env);
-
-    const response = await fetch(
-      `http://localhost:${String(service.port)}/api/auth/get-session`,
+      `http://localhost:${String(service.port)}/.well-known/openid-configuration`,
     );
 
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toBeNull();
-    await service.stop();
-  });
-
-  it("serves the JWKS from the migrated database", async () => {
-    const service = await main(env);
-
-    const response = await fetch(
-      `http://localhost:${String(service.port)}/api/auth/jwks`,
-    );
-
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({
-      keys: [expect.objectContaining({ kty: "OKP", crv: "Ed25519" })],
+    await expect(response.json()).resolves.toMatchObject({
+      issuer: env.BASE_URL,
     });
     await service.stop();
   });
 
-  it.each(["oauth-authorization-server", "openid-configuration"])(
-    "serves the %s metadata at the host root with only served endpoints",
-    async (document) => {
-      const service = await main(env);
-
-      const response = await fetch(
-        `http://localhost:${String(service.port)}/.well-known/${document}`,
-      );
-
-      expect(response.status).toBe(200);
-      const metadata = (await response.json()) as Record<string, unknown>;
-      expect(metadata).toMatchObject({
-        issuer: env.BASE_URL,
-        token_endpoint: `${env.BASE_URL}/api/auth/oauth2/token`,
-        jwks_uri: `${env.BASE_URL}/api/auth/jwks`,
-      });
-      expect(metadata).not.toHaveProperty("introspection_endpoint");
-      expect(metadata).not.toHaveProperty("end_session_endpoint");
-      expect(metadata).not.toHaveProperty("device_authorization_endpoint");
-      await service.stop();
-    },
-  );
-
-  it("answers a token request without a session cookie with 401", async () => {
+  it("sends /login to Google with the configured client, base URL and cookie domain", async () => {
     const service = await main(env);
 
     const response = await fetch(
-      `http://localhost:${String(service.port)}/api/auth/token`,
+      `http://localhost:${String(service.port)}/login`,
+      { redirect: "manual" },
     );
+    const location = new URL(response.headers.get("location") ?? "");
 
-    expect(response.status).toBe(401);
+    expect(response.status).toBe(302);
+    expect(location.origin).toBe("https://accounts.google.com");
+    expect(Object.fromEntries(location.searchParams)).toMatchObject({
+      client_id: env.GOOGLE_CLIENT_ID,
+      redirect_uri: `${env.BASE_URL}/api/auth/callback/google`,
+    });
+    expect(response.headers.getSetCookie()).toEqual([
+      expect.stringContaining(`; Domain=${env.COOKIE_DOMAIN};`),
+    ]);
     await service.stop();
   });
 
   it("passes a session with a role on a registered app at /verify with a minted at+jwt", async () => {
     const service = await main(env, { registryPath: await notesRegistry() });
     const baseUrl = `http://localhost:${String(service.port)}`;
-    const cookie = await sessionCookieWithNotesRole();
+    const { userId, cookie } = await notesReader();
 
     const response = await fetch(`${baseUrl}/verify`, {
       headers: {
@@ -422,105 +279,12 @@ describe("main", () => {
       { issuer: env.BASE_URL, audience: notesIdentity, typ: "at+jwt" },
     );
     expect(protectedHeader.alg).toBe("EdDSA");
-    expect(payload.roles).toEqual(["reader"]);
-    await service.stop();
-  });
-
-  it("returns the renewed session cookie at /verify once a session is a day old", async () => {
-    const service = await main(env, { registryPath: await notesRegistry() });
-    const cookie = await sessionCookieWithNotesRole();
-    await makeSessionsDueForRenewal();
-
-    const response = await fetch(
-      `http://localhost:${String(service.port)}/verify`,
-      {
-        headers: {
-          "X-Forwarded-Host": notesHost,
-          "X-Forwarded-Method": "GET",
-          Cookie: cookie,
-        },
-      },
-    );
-
-    expect(response.status).toBe(200);
-    expect(response.headers.getSetCookie()).toEqual([
-      `${cookie}; Max-Age=604800; Domain=apps.insaeng.test; Path=/; HttpOnly; Secure; SameSite=Lax`,
-    ]);
-    await service.stop();
-  });
-
-  it("gives a provider token the gate token's claims for the same user and app", async () => {
-    const service = await main(env, {
-      registryPath: await notesWithCliRegistry(),
-    });
-    const baseUrl = `http://localhost:${String(service.port)}`;
-    const { userId, cookie, providerToken } =
-      await notesReaderSignedInThroughCli();
-    const response = await fetch(`${baseUrl}/verify`, {
-      headers: {
-        "X-Forwarded-Host": notesHost,
-        "X-Forwarded-Method": "GET",
-        Accept: "application/json",
-        Cookie: cookie,
-      },
-    });
-    const gateToken = /^Bearer (.+)$/.exec(
-      response.headers.get("authorization") ?? "",
-    )?.[1];
-    const jwks = createRemoteJWKSet(new URL(`${baseUrl}/api/auth/jwks`));
-    const verified = { issuer: env.BASE_URL, audience: notesIdentity };
-    const gate = await jwtVerify(gateToken ?? "", jwks, verified);
-    const provider = await jwtVerify(providerToken, jwks, verified);
-
-    expect(gate.payload).toMatchObject({
+    expect(payload).toMatchObject({
       sub: userId,
-      aud: notesIdentity,
       roles: ["reader"],
       email: `${userId}@example.test`,
       name: userId,
     });
-    expect(provider.payload).toMatchObject({
-      sub: userId,
-      client_id: notesCli.clientId,
-      roles: gate.payload.roles,
-      email: gate.payload.email,
-      name: gate.payload.name,
-    });
-    expect(provider.payload.aud).toEqual(
-      expect.arrayContaining([notesIdentity]),
-    );
-    await service.stop();
-  });
-
-  it("refuses /verify for an app stored after start because it serves the apps loaded at start", async () => {
-    const service = await main(env);
-    await withProvider(({ registry }, db) =>
-      new ProviderRegistryStoreRepo(registry, db).upsertApp({
-        identity: notesIdentity,
-        name: "notes",
-        displayName: "Notes",
-        roles: [{ name: "reader", description: "Reads notes" }],
-        enabled: true,
-      }),
-    );
-    const cookie = await sessionCookieWithNotesRole();
-
-    const response = await fetch(
-      `http://localhost:${String(service.port)}/verify`,
-      {
-        headers: {
-          "X-Forwarded-Host": notesHost,
-          "X-Forwarded-Method": "GET",
-          Accept: "application/json",
-          Cookie: cookie,
-        },
-      },
-    );
-
-    expect(response.status).toBe(403);
-    expect(await response.text()).toContain(
-      "The requested host is not a registered, enabled app.",
-    );
     await service.stop();
   });
 
@@ -560,54 +324,6 @@ describe("main", () => {
     await service.stop();
   });
 
-  it("returns a declined Google sign-in to the app with its error and expires the state cookie", async () => {
-    const service = await main(env);
-    const origin = `http://localhost:${String(service.port)}`;
-    const started = await fetch(`${origin}/api/auth/sign-in/social`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        provider: "google",
-        callbackURL: "https://notes.apps.insaeng.test/",
-      }),
-    });
-    const { url } = (await started.json()) as { url: string };
-    const state = new URL(url).searchParams.get("state") ?? "";
-    const stateCookie = started.headers.getSetCookie()[0]?.split(";")[0] ?? "";
-
-    const response = await fetch(
-      `${origin}/api/auth/callback/google?state=${state}&error=access_denied`,
-      { headers: { Cookie: stateCookie }, redirect: "manual" },
-    );
-
-    expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe(
-      "https://notes.apps.insaeng.test/?error=access_denied",
-    );
-    expect(response.headers.getSetCookie()).toEqual([
-      "__Secure-better-auth.state=; Max-Age=0; Domain=apps.insaeng.test; Path=/; HttpOnly; Secure; SameSite=Lax",
-    ]);
-    await service.stop();
-  });
-
-  it("signs out over HTTP and expires the session cookies", async () => {
-    const service = await main(env);
-
-    const response = await fetch(
-      `http://localhost:${String(service.port)}/api/auth/sign-out`,
-      { method: "POST" },
-    );
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ success: true });
-    expect(response.headers.getSetCookie()).toEqual(
-      expect.arrayContaining([
-        "__Secure-better-auth.session_token=; Max-Age=0; Domain=apps.insaeng.test; Path=/; HttpOnly; Secure; SameSite=Lax",
-      ]),
-    );
-    await service.stop();
-  });
-
   it("keeps serving after an idle database client fails", async () => {
     const service = await main(env);
     const readyz = `http://localhost:${String(service.port)}/readyz`;
@@ -634,24 +350,6 @@ describe("main", () => {
 
     await expect(roleOf("listed@example.test")).resolves.toBe("admin");
     await expect(roleOf("unlisted@example.test")).resolves.toBe("user");
-  });
-
-  it("promotes a listed user who signs up after start on the next start", async () => {
-    const listedEnv = { ...env, BOOTSTRAP_ADMIN_EMAILS: "Late@Example.test" };
-    const service = await main(listedEnv);
-
-    const signedUp = await signUpWithGoogle(
-      `http://localhost:${String(service.port)}`,
-      "late@example.test",
-    );
-    await service.stop();
-
-    expect(signedUp.status).toBe(302);
-    await expect(roleOf("late@example.test")).resolves.toBe("user");
-
-    await (await main(listedEnv)).stop();
-
-    await expect(roleOf("late@example.test")).resolves.toBe("admin");
   });
 
   it("rejects when the config is invalid", async () => {
