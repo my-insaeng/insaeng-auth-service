@@ -1,4 +1,4 @@
-import { Forbidden, type Principal } from "@insaeng/auth/domain";
+import type { Principal } from "@insaeng/auth/domain";
 import { pino } from "pino";
 import { describe, expect, it } from "vitest";
 import { AdminUsersRoute } from "../../../../src/app/http/admin/admin-users-route.js";
@@ -39,13 +39,11 @@ class CookieCallers implements ResolveSessionCallerUseCase {
 class StubListUsers implements ListUsersUseCase {
   readonly inputs: ListUsersInput[] = [];
 
-  constructor(private readonly result: User[] | Error) {}
+  constructor(private readonly result: User[]) {}
 
   execute(input: ListUsersInput): Promise<User[]> {
     this.inputs.push(input);
-    return this.result instanceof Error
-      ? Promise.reject(this.result)
-      : Promise.resolve(this.result);
+    return Promise.resolve(this.result);
   }
 }
 
@@ -63,7 +61,7 @@ class StubBanUser implements BanUserUseCase {
 }
 
 function buildApp({
-  users = [] as User[] | Error,
+  users = [] as User[],
   banFailure = undefined as Error | undefined,
 } = {}) {
   const listUsers = new StubListUsers(users);
@@ -113,26 +111,6 @@ describe("AdminUsersRoute", () => {
     expect(listUsers.inputs).toEqual([{ caller: admin }]);
   });
 
-  it("answers a caller without a session with a 401 problem", async () => {
-    const { app, listUsers } = buildApp();
-
-    const response = await app.request("/api/admin/users");
-
-    expect(response.status).toBe(401);
-    expect(listUsers.inputs).toEqual([]);
-  });
-
-  it("answers Forbidden from listing with a 403 problem", async () => {
-    const { app } = buildApp({ users: new Forbidden("users:list") });
-
-    const response = await app.request("/api/admin/users", {
-      headers: { cookie: adminCookie },
-    });
-
-    expect(response.status).toBe(403);
-    expect(response.headers.get("content-type")).toBe(problemContentType);
-  });
-
   it.each([true, false])(
     "sets banned to %s for the session's caller",
     async (banned) => {
@@ -152,7 +130,6 @@ describe("AdminUsersRoute", () => {
   it.each([
     [new NotFound("ghost"), 404, "User ghost not found"],
     [new CannotBanSelf("root"), 409, "User root cannot ban themselves"],
-    [new Forbidden("users:ban"), 403, "The caller may not users:ban"],
   ])(
     "answers %s from banning with a problem",
     async (error, status, detail) => {

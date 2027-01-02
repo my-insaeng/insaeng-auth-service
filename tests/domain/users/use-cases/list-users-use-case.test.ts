@@ -1,22 +1,12 @@
 import { Forbidden, type Principal } from "@insaeng/auth/domain";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { ListUsersUseCaseImpl } from "../../../../src/domain/users/use-cases/list-users-use-case.js";
-import {
-  createTestAssertCan,
-  type TestAssertCan,
-} from "../../../support/authz.js";
+import { FakeAssertCan } from "../../../support/authz.js";
 import { aUser, FakeUsersRepo } from "../../../support/users/fake-repo.js";
 
 const ada: Principal = { kind: "user", id: "ada", roles: ["admin"] };
-const alice: Principal = { kind: "user", id: "alice", roles: [] };
 
-let assertCan: TestAssertCan;
-
-beforeAll(async () => {
-  assertCan = await createTestAssertCan();
-});
-
-function buildListUsers() {
+function buildListUsers(assertCan = new FakeAssertCan()) {
   const users = [
     aUser({ id: "ada", email: "ada@example.com", role: "admin" }),
     aUser({ id: "alice" }),
@@ -29,17 +19,25 @@ function buildListUsers() {
 }
 
 describe("ListUsersUseCaseImpl", () => {
-  it("lists every user but the system user for an admin", async () => {
+  it("lists every user but the system user", async () => {
     const { users, listUsers } = buildListUsers();
 
     await expect(listUsers.execute({ caller: ada })).resolves.toEqual(users);
   });
 
-  it("forbids a non-admin", async () => {
-    const { listUsers } = buildListUsers();
+  it("rethrows Forbidden when the users:list check denies the caller", async () => {
+    const assertCan = new FakeAssertCan("deny");
+    const { listUsers } = buildListUsers(assertCan);
 
-    await expect(listUsers.execute({ caller: alice })).rejects.toBeInstanceOf(
+    await expect(listUsers.execute({ caller: ada })).rejects.toBeInstanceOf(
       Forbidden,
     );
+    expect(assertCan.checks).toEqual([
+      {
+        principal: ada,
+        action: "users:list",
+        resource: { type: "UserDirectory" },
+      },
+    ]);
   });
 });

@@ -1,15 +1,12 @@
 import { Forbidden, type Principal } from "@insaeng/auth/domain";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   UnknownApp,
   UnknownRole,
   UnknownUser,
 } from "../../../../src/domain/grants/grant-entity.js";
 import { GrantRoleUseCaseImpl } from "../../../../src/domain/grants/use-cases/grant-role-use-case.js";
-import {
-  createTestAssertCan,
-  type TestAssertCan,
-} from "../../../support/authz.js";
+import { FakeAssertCan } from "../../../support/authz.js";
 import {
   aUserGrant,
   FakeGrantsRepo,
@@ -21,19 +18,12 @@ import {
 import { aUser, FakeUsersRepo } from "../../../support/users/fake-repo.js";
 
 const ada: Principal = { kind: "user", id: "ada", roles: ["admin"] };
-const bob: Principal = { kind: "user", id: "bob", roles: [] };
 const disabled = anApp({
   identity: "https://old.apps.jaewonyang.com",
   enabled: false,
 });
 
-let assertCan: TestAssertCan;
-
-beforeAll(async () => {
-  assertCan = await createTestAssertCan();
-});
-
-function buildGrantRole() {
+function buildGrantRole(assertCan = new FakeAssertCan()) {
   const grants = new FakeGrantsRepo();
   const registry = new FakeRegistryStoreRepo({ apps: [anApp(), disabled] });
   const users = new FakeUsersRepo(aUser({ id: aUserGrant().userId }));
@@ -47,7 +37,7 @@ function buildGrantRole() {
 }
 
 describe("GrantRoleUseCaseImpl", () => {
-  it("grants a defined role once, however often an admin asks", async () => {
+  it("grants a defined role once, however often it is asked", async () => {
     const { grants, grantRole } = buildGrantRole();
 
     await grantRole.execute({ ...aUserGrant(), caller: ada });
@@ -56,12 +46,20 @@ describe("GrantRoleUseCaseImpl", () => {
     expect(grants.grants).toEqual([aUserGrant()]);
   });
 
-  it("forbids a non-admin", async () => {
-    const { grants, grantRole } = buildGrantRole();
+  it("grants nothing when the grants:write check denies the caller", async () => {
+    const assertCan = new FakeAssertCan("deny");
+    const { grants, grantRole } = buildGrantRole(assertCan);
 
     await expect(
-      grantRole.execute({ ...aUserGrant(), caller: bob }),
+      grantRole.execute({ ...aUserGrant(), caller: ada }),
     ).rejects.toBeInstanceOf(Forbidden);
+    expect(assertCan.checks).toEqual([
+      {
+        principal: ada,
+        action: "grants:write",
+        resource: { type: "GrantLedger" },
+      },
+    ]);
     expect(grants.grants).toEqual([]);
   });
 

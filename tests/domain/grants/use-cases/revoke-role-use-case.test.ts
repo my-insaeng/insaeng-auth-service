@@ -1,26 +1,16 @@
 import { Forbidden, type Principal } from "@insaeng/auth/domain";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { RevokeRoleUseCaseImpl } from "../../../../src/domain/grants/use-cases/revoke-role-use-case.js";
-import {
-  createTestAssertCan,
-  type TestAssertCan,
-} from "../../../support/authz.js";
+import { FakeAssertCan } from "../../../support/authz.js";
 import {
   aUserGrant,
   FakeGrantsRepo,
 } from "../../../support/grants/fake-repo.js";
 
 const ada: Principal = { kind: "user", id: "ada", roles: ["admin"] };
-const bob: Principal = { kind: "user", id: "bob", roles: [] };
 const inert = aUserGrant({ app: "https://gone.apps.jaewonyang.com" });
 
-let assertCan: TestAssertCan;
-
-beforeAll(async () => {
-  assertCan = await createTestAssertCan();
-});
-
-function buildRevokeRole() {
+function buildRevokeRole(assertCan = new FakeAssertCan()) {
   const grants = new FakeGrantsRepo(aUserGrant(), inert);
   const revokeRole = new RevokeRoleUseCaseImpl(grants, assertCan);
   return { grants, revokeRole };
@@ -44,12 +34,20 @@ describe("RevokeRoleUseCaseImpl", () => {
     expect(grants.grants).toEqual([aUserGrant()]);
   });
 
-  it("forbids a non-admin", async () => {
-    const { grants, revokeRole } = buildRevokeRole();
+  it("revokes nothing when the grants:write check denies the caller", async () => {
+    const assertCan = new FakeAssertCan("deny");
+    const { grants, revokeRole } = buildRevokeRole(assertCan);
 
     await expect(
-      revokeRole.execute({ ...aUserGrant(), caller: bob }),
+      revokeRole.execute({ ...aUserGrant(), caller: ada }),
     ).rejects.toBeInstanceOf(Forbidden);
+    expect(assertCan.checks).toEqual([
+      {
+        principal: ada,
+        action: "grants:write",
+        resource: { type: "GrantLedger" },
+      },
+    ]);
     expect(grants.grants).toHaveLength(2);
   });
 });
