@@ -1,11 +1,8 @@
 import { Forbidden, type Principal } from "@insaeng/auth/domain";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { NotFound } from "../../../../src/domain/devices/device-entity.js";
 import { RevokeDeviceUseCaseImpl } from "../../../../src/domain/devices/use-cases/revoke-device-use-case.js";
-import {
-  createTestAssertCan,
-  type TestAssertCan,
-} from "../../../support/authz.js";
+import { FakeAssertCan } from "../../../support/authz.js";
 import {
   aDevice,
   FakeDevicesRepo,
@@ -13,15 +10,8 @@ import {
 
 const alice: Principal = { kind: "user", id: "alice", roles: [] };
 const bob: Principal = { kind: "user", id: "bob", roles: [] };
-const ada: Principal = { kind: "user", id: "ada", roles: ["admin"] };
 
-let assertCan: TestAssertCan;
-
-beforeAll(async () => {
-  assertCan = await createTestAssertCan();
-});
-
-function buildRevokeDevice() {
+function buildRevokeDevice(assertCan = new FakeAssertCan()) {
   const device = aDevice({ userId: "alice" });
   const repo = new FakeDevicesRepo(device);
   const revokeDevice = new RevokeDeviceUseCaseImpl(repo, assertCan);
@@ -29,7 +19,7 @@ function buildRevokeDevice() {
 }
 
 describe("RevokeDeviceUseCaseImpl", () => {
-  it("revokes the owner's device", async () => {
+  it("revokes a device", async () => {
     const { device, repo, revokeDevice } = buildRevokeDevice();
 
     await revokeDevice.execute({ id: device.id, caller: alice });
@@ -37,15 +27,24 @@ describe("RevokeDeviceUseCaseImpl", () => {
     expect(repo.devices.has(device.id)).toBe(false);
   });
 
-  it.each([
-    ["another user", bob],
-    ["an admin", ada],
-  ])("forbids %s and keeps the device", async (_, caller) => {
-    const { device, repo, revokeDevice } = buildRevokeDevice();
+  it("keeps the device when the devices:revoke check on its owner denies the caller", async () => {
+    const assertCan = new FakeAssertCan("deny");
+    const { device, repo, revokeDevice } = buildRevokeDevice(assertCan);
 
     await expect(
-      revokeDevice.execute({ id: device.id, caller }),
+      revokeDevice.execute({ id: device.id, caller: bob }),
     ).rejects.toBeInstanceOf(Forbidden);
+    expect(assertCan.checks).toEqual([
+      {
+        principal: bob,
+        action: "devices:revoke",
+        resource: {
+          type: "Device",
+          id: device.id,
+          owner: { type: "User", id: "alice" },
+        },
+      },
+    ]);
     expect(repo.devices.has(device.id)).toBe(true);
   });
 

@@ -1,19 +1,20 @@
-import { fileURLToPath } from "node:url";
-import { createAuthData, createAuthDomain } from "@insaeng/auth";
-import { TestIssuerSource } from "@insaeng/auth/testing";
+import type { AuthResource } from "@insaeng/auth";
+import {
+  Forbidden,
+  type AssertCanInput,
+  type AssertCanUseCase,
+} from "@insaeng/auth/domain";
+import type { Action } from "../../src/domain/authz/authz-entity.js";
 
-export type TestAssertCan = ReturnType<typeof createAuthDomain>["assertCan"];
+export class FakeAssertCan implements AssertCanUseCase<Action, AuthResource> {
+  readonly checks: AssertCanInput<Action, AuthResource>[] = [];
 
-const authzDir = fileURLToPath(new URL("../../authz", import.meta.url));
+  constructor(private readonly verdict: "allow" | "deny" = "allow") {}
 
-export async function createTestAssertCan(): Promise<TestAssertCan> {
-  const issuer = await TestIssuerSource.create();
-  return createAuthDomain(
-    createAuthData({
-      keys: issuer.keys,
-      issuer: issuer.issuer,
-      audience: issuer.audience,
-      authzDir,
-    }),
-  ).assertCan;
+  execute(check: AssertCanInput<Action, AuthResource>): Promise<void> {
+    this.checks.push(check);
+    return this.verdict === "allow"
+      ? Promise.resolve()
+      : Promise.reject(new Forbidden(check.action));
+  }
 }

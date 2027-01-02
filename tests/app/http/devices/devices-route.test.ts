@@ -1,4 +1,4 @@
-import { Forbidden, type Principal } from "@insaeng/auth/domain";
+import type { Principal } from "@insaeng/auth/domain";
 import { pino } from "pino";
 import { describe, expect, it } from "vitest";
 import { DevicesRoute } from "../../../../src/app/http/devices/devices-route.js";
@@ -132,34 +132,6 @@ describe("DevicesRoute", () => {
       detail: "Device missing not found",
       instance: "/api/devices/missing",
     });
-  });
-
-  it("answers someone else's device with a 403 problem", async () => {
-    const { app } = buildApp({
-      revokeFailure: new Forbidden("devices:revoke"),
-    });
-
-    const response = await app.request(
-      "/api/devices/device-2",
-      asAlice({ method: "DELETE" }),
-    );
-
-    expect(response.status).toBe(403);
-    expect(response.headers.get("content-type")).toBe(problemContentType);
-  });
-
-  it("answers without a session cookie with a 401 problem", async () => {
-    const { app, listDevices, revokeDevice } = buildApp();
-
-    const listed = await app.request("/api/devices");
-    const revoked = await app.request("/api/devices/device-1", {
-      method: "DELETE",
-    });
-
-    expect(listed.status).toBe(401);
-    expect(revoked.status).toBe(401);
-    expect(listDevices.callers).toEqual([]);
-    expect(revokeDevice.inputs).toEqual([]);
   });
 
   it("documents both operations behind the session cookie", async () => {

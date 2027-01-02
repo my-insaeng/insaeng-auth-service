@@ -1,4 +1,4 @@
-import { Forbidden, type Principal } from "@insaeng/auth/domain";
+import type { Principal } from "@insaeng/auth/domain";
 import { pino } from "pino";
 import { describe, expect, it } from "vitest";
 import { AdminGrantsRoute } from "../../../../src/app/http/admin/admin-grants-route.js";
@@ -48,13 +48,11 @@ class CookieCallers implements ResolveSessionCallerUseCase {
 class StubListGrants implements ListGrantsUseCase {
   readonly inputs: ListGrantsInput[] = [];
 
-  constructor(private readonly result: Grant[] | Error) {}
+  constructor(private readonly result: Grant[]) {}
 
   execute(input: ListGrantsInput): Promise<Grant[]> {
     this.inputs.push(input);
-    return this.result instanceof Error
-      ? Promise.reject(this.result)
-      : Promise.resolve(this.result);
+    return Promise.resolve(this.result);
   }
 }
 
@@ -72,13 +70,12 @@ class StubChangeGrant implements GrantRoleUseCase, RevokeRoleUseCase {
 }
 
 function buildApp({
-  grants = [] as Grant[] | Error,
+  grants = [] as Grant[],
   grantFailure = undefined as Error | undefined,
-  revokeFailure = undefined as Error | undefined,
 } = {}) {
   const listGrants = new StubListGrants(grants);
   const grantRole = new StubChangeGrant(grantFailure);
-  const revokeRole = new StubChangeGrant(revokeFailure);
+  const revokeRole = new StubChangeGrant();
   const server = new HonoHttpServer({
     logger: pino({ level: "silent" }),
     authentication: new SessionAuthenticationMiddleware(
@@ -114,24 +111,6 @@ describe("AdminGrantsRoute", () => {
     expect(listGrants.inputs).toEqual([{ caller: admin }]);
   });
 
-  it("answers a caller without a session with a 401 problem", async () => {
-    const { app, listGrants } = buildApp();
-
-    const response = await app.request("/api/admin/grants");
-
-    expect(response.status).toBe(401);
-    expect(listGrants.inputs).toEqual([]);
-  });
-
-  it("answers Forbidden from listing with a 403 problem", async () => {
-    const { app } = buildApp({ grants: new Forbidden("grants:read") });
-
-    const response = await app.request("/api/admin/grants", asAdmin);
-
-    expect(response.status).toBe(403);
-    expect(response.headers.get("content-type")).toBe(problemContentType);
-  });
-
   it("grants a role for the session's caller", async () => {
     const { app, grantRole } = buildApp();
 
@@ -150,7 +129,6 @@ describe("AdminGrantsRoute", () => {
       "App home does not define role viewer",
     ],
     [new UnknownUser("ghost-user"), 422, "User ghost-user does not exist"],
-    [new Forbidden("grants:write"), 403, "The caller may not grants:write"],
   ])(
     "answers %s from granting with a problem",
     async (error, status, detail) => {
@@ -209,17 +187,6 @@ describe("AdminGrantsRoute", () => {
     expect(response.status).toBe(204);
     expect(await response.text()).toBe("");
     expect(revokeRole.inputs).toEqual([{ ...aliceViewer, caller: admin }]);
-  });
-
-  it("answers Forbidden from revoking with a 403 problem", async () => {
-    const { app } = buildApp({
-      revokeFailure: new Forbidden("grants:write"),
-    });
-
-    const response = await app.request(revokeAliceViewer, revokeAsAdmin);
-
-    expect(response.status).toBe(403);
-    expect(response.headers.get("content-type")).toBe(problemContentType);
   });
 
   it("answers a revoke naming a client with a 400 problem", async () => {

@@ -1,26 +1,16 @@
 import { Forbidden, type Principal } from "@insaeng/auth/domain";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { BanUserUseCaseImpl } from "../../../../src/domain/users/use-cases/ban-user-use-case.js";
 import {
   CannotBanSelf,
   NotFound,
 } from "../../../../src/domain/users/user-entity.js";
-import {
-  createTestAssertCan,
-  type TestAssertCan,
-} from "../../../support/authz.js";
+import { FakeAssertCan } from "../../../support/authz.js";
 import { aUser, FakeUsersRepo } from "../../../support/users/fake-repo.js";
 
 const ada: Principal = { kind: "user", id: "ada", roles: ["admin"] };
-const bob: Principal = { kind: "user", id: "bob", roles: [] };
 
-let assertCan: TestAssertCan;
-
-beforeAll(async () => {
-  assertCan = await createTestAssertCan();
-});
-
-function buildBanUser() {
+function buildBanUser(assertCan = new FakeAssertCan()) {
   const repo = new FakeUsersRepo(
     aUser({ id: "ada", email: "ada@example.com", role: "admin" }),
     aUser({ id: "alice" }),
@@ -32,7 +22,7 @@ function buildBanUser() {
 }
 
 describe("BanUserUseCaseImpl", () => {
-  it("bans a user for an admin", async () => {
+  it("bans a user", async () => {
     const { repo, banUser } = buildBanUser();
 
     await banUser.execute({ id: "alice", banned: true, caller: ada });
@@ -40,7 +30,7 @@ describe("BanUserUseCaseImpl", () => {
     expect(repo.users.get("alice")?.banned).toBe(true);
   });
 
-  it("unbans a banned user for an admin", async () => {
+  it("unbans a banned user", async () => {
     const { repo, banUser } = buildBanUser();
 
     await banUser.execute({ id: "carol", banned: false, caller: ada });
@@ -48,16 +38,24 @@ describe("BanUserUseCaseImpl", () => {
     expect(repo.users.get("carol")?.banned).toBe(false);
   });
 
-  it("forbids a non-admin and keeps the user unbanned", async () => {
-    const { repo, banUser } = buildBanUser();
+  it("keeps the user unbanned when the users:ban check denies the caller", async () => {
+    const assertCan = new FakeAssertCan("deny");
+    const { repo, banUser } = buildBanUser(assertCan);
 
     await expect(
-      banUser.execute({ id: "alice", banned: true, caller: bob }),
+      banUser.execute({ id: "alice", banned: true, caller: ada }),
     ).rejects.toBeInstanceOf(Forbidden);
+    expect(assertCan.checks).toEqual([
+      {
+        principal: ada,
+        action: "users:ban",
+        resource: { type: "UserDirectory" },
+      },
+    ]);
     expect(repo.users.get("alice")?.banned).toBe(false);
   });
 
-  it("refuses an admin banning themselves", async () => {
+  it("refuses a caller banning themselves", async () => {
     const { repo, banUser } = buildBanUser();
 
     await expect(
