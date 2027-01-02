@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { makeSignature } from "better-auth/crypto";
 import { decodeJwt, decodeProtectedHeader } from "jose";
@@ -170,23 +170,10 @@ function pollDeviceToken(
   });
 }
 
-function pkcePair() {
-  const verifier = randomBytes(32).toString("base64url");
-  const challenge = createHash("sha256").update(verifier).digest("base64url");
-  return { verifier, challenge };
-}
-
-async function signInThroughCli(userId: string) {
-  const browserHeaders = await sessionHeaders(userId);
-  const { verifier, challenge } = pkcePair();
-  const query = new URLSearchParams({
-    response_type: "code",
-    client_id: cliClientId,
-    redirect_uri: cliRedirectUri,
-    scope: "openid offline_access",
-    state: "state",
-    code_challenge: challenge,
-    code_challenge_method: "S256",
+async function authorizeCli(browserHeaders: Headers) {
+  const { query, verifier } = pkceAuthorization({
+    clientId: cliClientId,
+    redirectUri: cliRedirectUri,
     resource: notesResource,
   });
   const authorize = await http.handler(
@@ -195,17 +182,27 @@ async function signInThroughCli(userId: string) {
       redirect: "manual",
     }),
   );
-  const code = new URL(
-    authorize.headers.get("location") ?? "",
-  ).searchParams.get("code");
-  const response = await requestToken({
+  const location = new URL(authorize.headers.get("location") ?? "", baseUrl);
+  return { location, verifier };
+}
+
+function redeemCliCode({
+  location,
+  verifier,
+}: Awaited<ReturnType<typeof authorizeCli>>): Promise<Response> {
+  return requestToken({
     grant_type: "authorization_code",
-    code: code ?? "",
+    code: location.searchParams.get("code") ?? "",
     redirect_uri: cliRedirectUri,
     client_id: cliClientId,
     code_verifier: verifier,
     resource: notesResource,
   });
+}
+
+async function signInThroughCli(userId: string) {
+  const browserHeaders = await sessionHeaders(userId);
+  const response = await redeemCliCode(await authorizeCli(browserHeaders));
   return { response, browserHeaders };
 }
 
@@ -357,6 +354,58 @@ describe("PostgresBetterAuthInstanceSource", () => {
 
     expect(consentPage.status).toBe(400);
     expect(consentPage.headers.get("location")).toBeNull();
+  });
+
+  it.each([
+    ["a permanent ban", null],
+    ["an unexpired ban", new Date(Date.now() + 60_000)],
+  ])(
+    "refuses to authorize a client for a surviving session under %s",
+    async (_ban, banExpires) => {
+      const userId = await createPerson();
+      const browserHeaders = await sessionHeaders(userId);
+      await users.updateUser(userId, { banned: true, banExpires });
+
+      const { location } = await authorizeCli(browserHeaders);
+
+      expect(`${location.origin}${location.pathname}`).toBe(cliRedirectUri);
+      expect(Object.fromEntries(location.searchParams)).toEqual({
+        error: "access_denied",
+        error_description: "the user is banned",
+        state: "state",
+        iss: baseUrl,
+      });
+    },
+  );
+
+  it("refuses to redeem a banned user's code while their session survives", async () => {
+    const userId = await createPerson();
+    const authorization = await authorizeCli(await sessionHeaders(userId));
+    await users.updateUser(userId, { banned: true });
+
+    const response = await redeemCliCode(authorization);
+
+    expect(authorization.location.searchParams.get("code")).toEqual(
+      expect.any(String),
+    );
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "invalid_grant",
+      error_description: "the user is banned",
+    });
+  });
+
+  it("signs in a user whose ban has expired", async () => {
+    const userId = await createPerson();
+    const browserHeaders = await sessionHeaders(userId);
+    await users.updateUser(userId, {
+      banned: true,
+      banExpires: new Date(Date.now() - 60_000),
+    });
+
+    const response = await redeemCliCode(await authorizeCli(browserHeaders));
+
+    expect(response.status).toBe(200);
   });
 
   it("keeps refreshing for a user whose other fields change", async () => {
